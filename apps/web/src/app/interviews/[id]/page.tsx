@@ -2,13 +2,13 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Loader2, Send } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useParams } from 'next/navigation';
 import { useState } from 'react';
 import { CandidateShell } from '@/components/shared/candidate-shell';
 import { completeInterview, getInterview, sendInterviewMessage } from '@/services/ai';
 
-export default function InterviewChatPage({ params }: { params: { id: string } }) {
-  const { id } = params;
+export default function InterviewChatPage() {
+  const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const queryClient = useQueryClient();
   const [input, setInput] = useState('');

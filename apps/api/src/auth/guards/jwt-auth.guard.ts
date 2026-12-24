@@ -7,7 +7,9 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
+import { UserStatus } from '@prisma/client';
 import type { Request } from 'express';
+import { PrismaService } from '../../prisma/prisma.service';
 import type { AccessTokenPayload, AuthenticatedUser } from '../auth.types';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 
@@ -21,6 +23,7 @@ export class JwtAuthGuard implements CanActivate {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly reflector: Reflector,
+    private readonly prisma: PrismaService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -49,10 +52,20 @@ export class JwtAuthGuard implements CanActivate {
         throw new UnauthorizedException('Invalid authentication token');
       }
 
+      // Immediate revocation check: reject unexpired access tokens for suspended/deleted users
+      const user = await this.prisma.user.findUnique({
+        where: { id: payload.sub },
+        select: { id: true, email: true, role: true, status: true, isActive: true, deletedAt: true },
+      });
+
+      if (!user || user.deletedAt || !user.isActive || user.status !== UserStatus.ACTIVE) {
+        throw new UnauthorizedException('Account is inactive or suspended');
+      }
+
       request.user = {
-        id: payload.sub,
-        email: payload.email,
-        role: payload.role,
+        id: user.id,
+        email: user.email,
+        role: user.role,
       };
       return true;
     } catch (error) {

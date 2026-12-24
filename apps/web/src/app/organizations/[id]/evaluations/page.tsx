@@ -1,5 +1,7 @@
 'use client';
 
+import { useParams } from 'next/navigation';
+
 import { useQuery } from '@tanstack/react-query';
 import { EvaluationStatus } from '@skillforge/shared-types';
 import { Loader2 } from 'lucide-react';
@@ -8,8 +10,8 @@ import { useState } from 'react';
 import { OrgShell } from '@/components/shared/org-shell';
 import { listOrgEvaluations } from '@/services/evaluations';
 
-export default function OrgEvaluationsPage({ params }: { params: { id: string } }) {
-  const { id } = params;
+export default function OrgEvaluationsPage() {
+  const { id } = useParams<{ id: string }>();
   const [status, setStatus] = useState<string>('');
 
   const query = useQuery({

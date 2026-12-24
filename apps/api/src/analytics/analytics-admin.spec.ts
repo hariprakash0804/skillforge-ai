@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EvaluationStatus, UserStatus } from '@prisma/client';
+import { apiEnvSchema } from '@skillforge/validation';
 import { AdminService } from '../admin/admin.service';
 import type { AuditService } from '../audit/audit.service';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -50,5 +51,47 @@ describe('Phase 8 Analytics & Admin', () => {
     await expect(
       service.updateUserStatus('sa-1', UserStatus.SUSPENDED, 'sa-1'),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('revokes all active refresh tokens when suspending a user', async () => {
+    const updateMany = jest.fn().mockResolvedValue({ count: 2 });
+    const prismaMock = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'u-2' }),
+        update: jest.fn().mockResolvedValue({
+          id: 'u-2',
+          email: 'u2@example.com',
+          role: 'CANDIDATE',
+          status: UserStatus.SUSPENDED,
+          isActive: false,
+        }),
+      },
+      refreshToken: { updateMany },
+      $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(prismaMock)),
+    } as unknown as PrismaService;
+    const audit = { record: jest.fn().mockResolvedValue(undefined) } as unknown as AuditService;
+
+    const service = new AdminService(prismaMock, audit, {} as ConfigService);
+    await service.updateUserStatus('u-2', UserStatus.SUSPENDED, 'sa-1');
+
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: 'u-2', revokedAt: null },
+      }),
+    );
+  });
+
+  it('fails safe when production secrets are missing or identical', () => {
+    const missing = apiEnvSchema.safeParse({ NODE_ENV: 'production' });
+    expect(missing.success).toBe(false);
+
+    const sameSecret = 'a'.repeat(40);
+    const identical = apiEnvSchema.safeParse({
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
+      JWT_ACCESS_SECRET: sameSecret,
+      JWT_REFRESH_SECRET: sameSecret,
+    });
+    expect(identical.success).toBe(false);
   });
 });

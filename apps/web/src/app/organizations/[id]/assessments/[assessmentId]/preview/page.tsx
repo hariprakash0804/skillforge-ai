@@ -1,17 +1,15 @@
 'use client';
 
+import { useParams } from 'next/navigation';
+
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { OrgShell } from '@/components/shared/org-shell';
 import { getAssessment } from '@/services/assessments';
 
-export default function PreviewAssessmentPage({
-  params,
-}: {
-  params: { id: string; assessmentId: string };
-}) {
-  const { id, assessmentId } = params;
+export default function PreviewAssessmentPage() {
+  const { id, assessmentId } = useParams<{ id: string; assessmentId: string }>();
   const query = useQuery({
     queryKey: ['assessment', id, assessmentId],
     queryFn: () => getAssessment(id, assessmentId),

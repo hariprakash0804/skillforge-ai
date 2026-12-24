@@ -1,13 +1,15 @@
 'use client';
 
+import { useParams } from 'next/navigation';
+
 import { QuestionType } from '@skillforge/shared-types';
 import { Loader2, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { OrgShell } from '@/components/shared/org-shell';
 import { generateAssessmentBlueprint } from '@/services/ai';
 
-export default function AssessmentGeneratorPage({ params }: { params: { id: string } }) {
-  const { id } = params;
+export default function AssessmentGeneratorPage() {
+  const { id } = useParams<{ id: string }>();
   const [title, setTitle] = useState('Senior Backend Screening');
   const [skills, setSkills] = useState('NestJS, PostgreSQL, System Design');
   const [durationMinutes, setDurationMinutes] = useState(60);

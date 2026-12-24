@@ -3,17 +3,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useParams } from 'next/navigation';
 import { QuestionEditor } from '@/components/questions/question-editor';
 import { OrgShell } from '@/components/shared/org-shell';
 import { getQuestion, updateQuestion, type QuestionPayload } from '@/services/assessments';
 
-export default function EditQuestionPage({
-  params,
-}: {
-  params: { id: string; questionId: string };
-}) {
-  const { id, questionId } = params;
+export default function EditQuestionPage() {
+  const { id, questionId } = useParams<{ id: string; questionId: string }>();
   const router = useRouter();
   const queryClient = useQueryClient();
 

@@ -193,6 +193,13 @@ export class AdminService {
         },
         select: { id: true, email: true, role: true, status: true, isActive: true },
       });
+      if (status !== UserStatus.ACTIVE) {
+        // Immediately revoke all active refresh token sessions for suspended/inactive users
+        await tx.refreshToken.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
       await this.auditService.record(
         {
           actorId,

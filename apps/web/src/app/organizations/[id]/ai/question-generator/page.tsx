@@ -1,5 +1,7 @@
 'use client';
 
+import { useParams } from 'next/navigation';
+
 import { DifficultyLevel, QuestionType } from '@skillforge/shared-types';
 import { CheckCircle2, Loader2, Sparkles } from 'lucide-react';
 import { useState } from 'react';
@@ -7,8 +9,8 @@ import { OrgShell } from '@/components/shared/org-shell';
 import { generateQuestions, type GeneratedQuestion } from '@/services/ai';
 import { createQuestion } from '@/services/assessments';
 
-export default function QuestionGeneratorPage({ params }: { params: { id: string } }) {
-  const { id } = params;
+export default function QuestionGeneratorPage() {
+  const { id } = useParams<{ id: string }>();
   const [topic, setTopic] = useState('Algorithms');
   const [skills, setSkills] = useState('Arrays, Hash Maps');
   const [difficulty, setDifficulty] = useState<DifficultyLevel>(DifficultyLevel.MEDIUM);

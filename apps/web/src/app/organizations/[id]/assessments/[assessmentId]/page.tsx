@@ -14,7 +14,7 @@ import {
   Rocket,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useParams } from 'next/navigation';
 import { useState } from 'react';
 import { OrgShell } from '@/components/shared/org-shell';
 import { ApiError } from '@/lib/api-client';
@@ -25,12 +25,8 @@ import {
   publishAssessment,
 } from '@/services/assessments';
 
-export default function AssessmentDetailPage({
-  params,
-}: {
-  params: { id: string; assessmentId: string };
-}) {
-  const { id, assessmentId } = params;
+export default function AssessmentDetailPage() {
+  const { id, assessmentId } = useParams<{ id: string; assessmentId: string }>();
   const router = useRouter();
   const queryClient = useQueryClient();
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(

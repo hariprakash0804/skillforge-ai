@@ -2,7 +2,8 @@ import { ExecutionContext, ForbiddenException, UnauthorizedException } from '@ne
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { UserRole } from '@prisma/client';
+import { UserRole, UserStatus } from '@prisma/client';
+import type { PrismaService } from '../../prisma/prisma.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { RolesGuard } from './roles.guard';
 
@@ -22,17 +23,30 @@ function createMockContext(headers: Record<string, string> = {}, user?: unknown)
 describe('JwtAuthGuard & RolesGuard', () => {
   let jwtService: JwtService;
   let configService: ConfigService;
+  let prismaMock: { user: { findUnique: jest.Mock } };
 
   beforeEach(() => {
     jwtService = new JwtService({});
     configService = {
       get: jest.fn((key: string) => (key === 'JWT_ACCESS_SECRET' ? ACCESS_SECRET : undefined)),
     } as unknown as ConfigService;
+    prismaMock = {
+      user: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'user-1',
+          email: 'admin@example.com',
+          role: UserRole.SUPER_ADMIN,
+          status: UserStatus.ACTIVE,
+          isActive: true,
+          deletedAt: null,
+        }),
+      },
+    };
   });
 
   it('allows access to @Public() routes without a token', async () => {
     const reflector = { getAllAndOverride: jest.fn(() => true) } as unknown as Reflector;
-    const guard = new JwtAuthGuard(jwtService, configService, reflector);
+    const guard = new JwtAuthGuard(jwtService, configService, reflector, prismaMock as unknown as PrismaService);
 
     await expect(createMockContext()).toBeDefined();
     await expect(guard.canActivate(createMockContext())).resolves.toBe(true);
@@ -40,7 +54,7 @@ describe('JwtAuthGuard & RolesGuard', () => {
 
   it('rejects missing bearer token with UnauthorizedException', async () => {
     const reflector = { getAllAndOverride: jest.fn(() => false) } as unknown as Reflector;
-    const guard = new JwtAuthGuard(jwtService, configService, reflector);
+    const guard = new JwtAuthGuard(jwtService, configService, reflector, prismaMock as unknown as PrismaService);
 
     await expect(guard.canActivate(createMockContext())).rejects.toThrow(UnauthorizedException);
   });
@@ -51,7 +65,7 @@ describe('JwtAuthGuard & RolesGuard', () => {
       { secret: ACCESS_SECRET, expiresIn: '15m' },
     );
     const reflector = { getAllAndOverride: jest.fn(() => false) } as unknown as Reflector;
-    const guard = new JwtAuthGuard(jwtService, configService, reflector);
+    const guard = new JwtAuthGuard(jwtService, configService, reflector, prismaMock as unknown as PrismaService);
     const ctx = createMockContext({ authorization: `Bearer ${token}` });
 
     await expect(guard.canActivate(ctx)).resolves.toBe(true);
@@ -63,13 +77,34 @@ describe('JwtAuthGuard & RolesGuard', () => {
     });
   });
 
+  it('immediately rejects unexpired access token for a SUSPENDED user', async () => {
+    prismaMock.user.findUnique.mockResolvedValueOnce({
+      id: 'user-1',
+      email: 'admin@example.com',
+      role: UserRole.CANDIDATE,
+      status: UserStatus.SUSPENDED,
+      isActive: false,
+      deletedAt: null,
+    });
+    const token = await jwtService.signAsync(
+      { sub: 'user-1', email: 'admin@example.com', role: UserRole.CANDIDATE, type: 'access' },
+      { secret: ACCESS_SECRET, expiresIn: '15m' },
+    );
+    const reflector = { getAllAndOverride: jest.fn(() => false) } as unknown as Reflector;
+    const guard = new JwtAuthGuard(jwtService, configService, reflector, prismaMock as unknown as PrismaService);
+
+    await expect(
+      guard.canActivate(createMockContext({ authorization: `Bearer ${token}` })),
+    ).rejects.toThrow(UnauthorizedException);
+  });
+
   it('rejects expired access token with UnauthorizedException', async () => {
     const token = await jwtService.signAsync(
       { sub: 'user-1', email: 'a@example.com', role: UserRole.CANDIDATE, type: 'access' },
       { secret: ACCESS_SECRET, expiresIn: '-10s' },
     );
     const reflector = { getAllAndOverride: jest.fn(() => false) } as unknown as Reflector;
-    const guard = new JwtAuthGuard(jwtService, configService, reflector);
+    const guard = new JwtAuthGuard(jwtService, configService, reflector, prismaMock as unknown as PrismaService);
 
     await expect(
       guard.canActivate(createMockContext({ authorization: `Bearer ${token}` })),
@@ -82,7 +117,7 @@ describe('JwtAuthGuard & RolesGuard', () => {
       { secret: ACCESS_SECRET, expiresIn: '7d' },
     );
     const reflector = { getAllAndOverride: jest.fn(() => false) } as unknown as Reflector;
-    const guard = new JwtAuthGuard(jwtService, configService, reflector);
+    const guard = new JwtAuthGuard(jwtService, configService, reflector, prismaMock as unknown as PrismaService);
 
     await expect(
       guard.canActivate(createMockContext({ authorization: `Bearer ${token}` })),

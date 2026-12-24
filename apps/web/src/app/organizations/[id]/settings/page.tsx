@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { UserRole } from '@skillforge/shared-types';
 import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { OrgShell } from '@/components/shared/org-shell';
 import { ApiError } from '@/lib/api-client';
@@ -13,12 +13,8 @@ import {
   updateOrganization,
 } from '@/services/organizations';
 
-export default function OrganizationSettingsPage({
-  params,
-}: {
-  params: { id: string };
-}) {
-  const { id } = params;
+export default function OrganizationSettingsPage() {
+  const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const queryClient = useQueryClient();
 

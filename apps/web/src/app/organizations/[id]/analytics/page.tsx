@@ -1,5 +1,7 @@
 'use client';
 
+import { useParams } from 'next/navigation';
+
 import { useQuery } from '@tanstack/react-query';
 import { Download, Loader2 } from 'lucide-react';
 import { useState } from 'react';
@@ -20,8 +22,8 @@ import { downloadAuthenticatedCsv, getOrgAnalytics } from '@/services/analytics'
 
 const PIE_COLORS = ['#10B981', '#EF4444', '#F59E0B'];
 
-export default function OrgAnalyticsPage({ params }: { params: { id: string } }) {
-  const { id } = params;
+export default function OrgAnalyticsPage() {
+  const { id } = useParams<{ id: string }>();
   const [days, setDays] = useState(30);
   const query = useQuery({
     queryKey: ['org-analytics', id, days],

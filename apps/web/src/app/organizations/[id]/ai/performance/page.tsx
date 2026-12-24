@@ -1,12 +1,14 @@
 'use client';
 
+import { useParams } from 'next/navigation';
+
 import { useMutation } from '@tanstack/react-query';
 import { Loader2, Sparkles } from 'lucide-react';
 import { OrgShell } from '@/components/shared/org-shell';
 import { analyzeOrgPerformance } from '@/services/ai';
 
-export default function PerformanceAnalyzerPage({ params }: { params: { id: string } }) {
-  const { id } = params;
+export default function PerformanceAnalyzerPage() {
+  const { id } = useParams<{ id: string }>();
   const mutation = useMutation({
     mutationFn: () => analyzeOrgPerformance(id),
   });

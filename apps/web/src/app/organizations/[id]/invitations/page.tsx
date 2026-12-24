@@ -1,5 +1,7 @@
 'use client';
 
+import { useParams } from 'next/navigation';
+
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { UserRole } from '@skillforge/shared-types';
 import { AlertCircle, Ban, CheckCircle2, Loader2 } from 'lucide-react';
@@ -12,12 +14,8 @@ import {
   revokeOrganizationInvitation,
 } from '@/services/organizations';
 
-export default function OrganizationInvitationsPage({
-  params,
-}: {
-  params: { id: string };
-}) {
-  const { id } = params;
+export default function OrganizationInvitationsPage() {
+  const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(
     null,

@@ -1,5 +1,7 @@
 'use client';
 
+import { useParams } from 'next/navigation';
+
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DifficultyLevel, QuestionType } from '@skillforge/shared-types';
 import { Loader2, Pencil, Plus, Search, Trash2 } from 'lucide-react';
@@ -9,8 +11,8 @@ import { OrgShell } from '@/components/shared/org-shell';
 import { ApiError } from '@/lib/api-client';
 import { archiveQuestion, listQuestions } from '@/services/assessments';
 
-export default function QuestionsListPage({ params }: { params: { id: string } }) {
-  const { id } = params;
+export default function QuestionsListPage() {
+  const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [type, setType] = useState<string>('');

@@ -1,13 +1,15 @@
 'use client';
 
+import { useParams } from 'next/navigation';
+
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { CandidateShell } from '@/components/shared/candidate-shell';
 import { getInterviewFeedback } from '@/services/ai';
 
-export default function InterviewFeedbackPage({ params }: { params: { id: string } }) {
-  const { id } = params;
+export default function InterviewFeedbackPage() {
+  const { id } = useParams<{ id: string }>();
   const query = useQuery({
     queryKey: ['interview-feedback', id],
     queryFn: () => getInterviewFeedback(id),

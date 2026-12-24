@@ -11,7 +11,7 @@ import {
   Loader2,
   Send,
 } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ProtectedRoute } from '@/components/shared/protected-route';
 import {
@@ -27,8 +27,8 @@ function formatTimer(seconds: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-export default function ExamPage({ params }: { params: { attemptId: string } }) {
-  const { attemptId } = params;
+export default function ExamPage() {
+  const { attemptId } = useParams<{ attemptId: string }>();
   const router = useRouter();
 
   const query = useQuery({

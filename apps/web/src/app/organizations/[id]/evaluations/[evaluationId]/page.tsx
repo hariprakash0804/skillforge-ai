@@ -1,5 +1,7 @@
 'use client';
 
+import { useParams } from 'next/navigation';
+
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ArrowLeft, CheckCircle2, Loader2, Sparkles } from 'lucide-react';
 import Link from 'next/link';
@@ -12,12 +14,8 @@ import {
   overrideQuestionScore,
 } from '@/services/evaluations';
 
-export default function OrgEvaluationDetailPage({
-  params,
-}: {
-  params: { id: string; evaluationId: string };
-}) {
-  const { id, evaluationId } = params;
+export default function OrgEvaluationDetailPage() {
+  const { id, evaluationId } = useParams<{ id: string; evaluationId: string }>();
   const queryClient = useQueryClient();
   const [notes, setNotes] = useState('');
   const [overrideValues, setOverrideValues] = useState<Record<string, string>>({});

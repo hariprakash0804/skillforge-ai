@@ -1,17 +1,15 @@
 'use client';
 
+import { useParams } from 'next/navigation';
+
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Loader2, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { CandidateShell } from '@/components/shared/candidate-shell';
 import { getEvaluationById } from '@/services/evaluations';
 
-export default function CandidateResultDetailPage({
-  params,
-}: {
-  params: { evaluationId: string };
-}) {
-  const { evaluationId } = params;
+export default function CandidateResultDetailPage() {
+  const { evaluationId } = useParams<{ evaluationId: string }>();
   const query = useQuery({
     queryKey: ['evaluation', evaluationId],
     queryFn: () => getEvaluationById(evaluationId),

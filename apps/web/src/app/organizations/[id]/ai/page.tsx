@@ -1,11 +1,13 @@
 'use client';
 
+import { useParams } from 'next/navigation';
+
 import { Activity, FileText, Gauge, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { OrgShell } from '@/components/shared/org-shell';
 
-export default function OrgAiStudioPage({ params }: { params: { id: string } }) {
-  const { id } = params;
+export default function OrgAiStudioPage() {
+  const { id } = useParams<{ id: string }>();
   const tools = [
     {
       href: `/organizations/${id}/ai/question-generator`,

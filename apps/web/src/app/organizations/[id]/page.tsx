@@ -1,5 +1,7 @@
 'use client';
 
+import { useParams } from 'next/navigation';
+
 import { useQuery } from '@tanstack/react-query';
 import { Globe, Loader2, Mail, ShieldCheck, Users } from 'lucide-react';
 import Link from 'next/link';
@@ -10,12 +12,8 @@ import {
   listOrganizationMembers,
 } from '@/services/organizations';
 
-export default function OrganizationDashboardPage({
-  params,
-}: {
-  params: { id: string };
-}) {
-  const { id } = params;
+export default function OrganizationDashboardPage() {
+  const { id } = useParams<{ id: string }>();
 
   const orgQuery = useQuery({
     queryKey: ['organization', id],

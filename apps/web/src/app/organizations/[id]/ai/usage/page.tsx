@@ -1,12 +1,14 @@
 'use client';
 
+import { useParams } from 'next/navigation';
+
 import { useQuery } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { OrgShell } from '@/components/shared/org-shell';
 import { getOrgAiUsage } from '@/services/ai';
 
-export default function OrgAiUsagePage({ params }: { params: { id: string } }) {
-  const { id } = params;
+export default function OrgAiUsagePage() {
+  const { id } = useParams<{ id: string }>();
   const query = useQuery({
     queryKey: ['org-ai-usage', id],
     queryFn: () => getOrgAiUsage(id),

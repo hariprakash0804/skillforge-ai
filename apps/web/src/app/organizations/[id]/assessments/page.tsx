@@ -1,5 +1,7 @@
 'use client';
 
+import { useParams } from 'next/navigation';
+
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AssessmentStatus } from '@skillforge/shared-types';
 import { Copy, Eye, Loader2, Plus, Search } from 'lucide-react';
@@ -8,8 +10,8 @@ import { useState } from 'react';
 import { OrgShell } from '@/components/shared/org-shell';
 import { duplicateAssessment, listAssessments } from '@/services/assessments';
 
-export default function AssessmentsListPage({ params }: { params: { id: string } }) {
-  const { id } = params;
+export default function AssessmentsListPage() {
+  const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<string>('');

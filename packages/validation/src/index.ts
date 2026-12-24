@@ -24,6 +24,41 @@ export const apiEnvSchema = z.object({
   COOKIE_SECURE: z
     .enum(['true', 'false'])
     .optional(),
+}).superRefine((env, ctx) => {
+  if (env.NODE_ENV === 'production') {
+    if (!env.DATABASE_URL) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['DATABASE_URL'],
+        message: 'DATABASE_URL is required in production',
+      });
+    }
+    if (!env.JWT_ACCESS_SECRET) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['JWT_ACCESS_SECRET'],
+        message: 'JWT_ACCESS_SECRET is required in production',
+      });
+    }
+    if (!env.JWT_REFRESH_SECRET) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['JWT_REFRESH_SECRET'],
+        message: 'JWT_REFRESH_SECRET is required in production',
+      });
+    }
+    if (
+      env.JWT_ACCESS_SECRET &&
+      env.JWT_REFRESH_SECRET &&
+      env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['JWT_REFRESH_SECRET'],
+        message: 'JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be distinct in production',
+      });
+    }
+  }
 });
 
 export type ApiEnv = z.infer<typeof apiEnvSchema>;

@@ -3,17 +3,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useParams } from 'next/navigation';
 import { AssessmentBuilder } from '@/components/assessments/assessment-builder';
 import { OrgShell } from '@/components/shared/org-shell';
 import { getAssessment, updateAssessment, type AssessmentPayload } from '@/services/assessments';
 
-export default function EditAssessmentPage({
-  params,
-}: {
-  params: { id: string; assessmentId: string };
-}) {
-  const { id, assessmentId } = params;
+export default function EditAssessmentPage() {
+  const { id, assessmentId } = useParams<{ id: string; assessmentId: string }>();
   const router = useRouter();
   const queryClient = useQueryClient();
 

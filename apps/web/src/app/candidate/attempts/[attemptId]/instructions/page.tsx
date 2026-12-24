@@ -1,17 +1,15 @@
 'use client';
 
+import { useParams } from 'next/navigation';
+
 import { useQuery } from '@tanstack/react-query';
 import { Clock, Loader2, PlayCircle } from 'lucide-react';
 import Link from 'next/link';
 import { ProtectedRoute } from '@/components/shared/protected-route';
 import { getAttemptDetails } from '@/services/candidate';
 
-export default function AttemptInstructionsPage({
-  params,
-}: {
-  params: { attemptId: string };
-}) {
-  const { attemptId } = params;
+export default function AttemptInstructionsPage() {
+  const { attemptId } = useParams<{ attemptId: string }>();
   const query = useQuery({
     queryKey: ['attempt-details', attemptId],
     queryFn: () => getAttemptDetails(attemptId),

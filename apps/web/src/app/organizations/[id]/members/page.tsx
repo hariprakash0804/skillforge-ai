@@ -1,5 +1,7 @@
 'use client';
 
+import { useParams } from 'next/navigation';
+
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MembershipStatus, UserRole } from '@skillforge/shared-types';
 import { AlertCircle, CheckCircle2, Loader2, Trash2, UserPlus, X } from 'lucide-react';
@@ -20,12 +22,8 @@ const ASSIGNABLE_ROLES = [
   UserRole.CANDIDATE,
 ];
 
-export default function OrganizationMembersPage({
-  params,
-}: {
-  params: { id: string };
-}) {
-  const { id } = params;
+export default function OrganizationMembersPage() {
+  const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(
     null,
