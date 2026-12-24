@@ -1,0 +1,53 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { apiEnvSchema } from '@skillforge/validation';
+import { AdminModule } from './admin/admin.module';
+import { AiModule } from './ai/ai.module';
+import { AnalyticsModule } from './analytics/analytics.module';
+import { AssessmentsModule } from './assessments/assessments.module';
+import { AuditModule } from './audit/audit.module';
+import { AuthModule } from './auth/auth.module';
+import { CandidateModule } from './candidates/candidate.module';
+import { EvaluationModule } from './evaluation/evaluation.module';
+import { HealthModule } from './health/health.module';
+import { InterviewsModule } from './interviews/interviews.module';
+import { OrganizationsModule } from './organizations/organizations.module';
+import { PrismaModule } from './prisma/prisma.module';
+import { QuestionsModule } from './questions/questions.module';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      envFilePath: ['../../.env', '.env'],
+      validate: (config: Record<string, unknown>) => {
+        const parsed = apiEnvSchema.safeParse(config);
+        if (!parsed.success) {
+          throw new Error(`Invalid environment configuration: ${parsed.error.message}`);
+        }
+        return parsed.data;
+      },
+    }),
+    ThrottlerModule.forRoot([
+      {
+        ttl: 60_000,
+        limit: 60,
+      },
+    ]),
+    PrismaModule,
+    AuditModule,
+    AuthModule,
+    AiModule,
+    OrganizationsModule,
+    QuestionsModule,
+    AssessmentsModule,
+    CandidateModule,
+    EvaluationModule,
+    InterviewsModule,
+    AnalyticsModule,
+    AdminModule,
+    HealthModule,
+  ],
+})
+export class AppModule {}

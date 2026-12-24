@@ -1,0 +1,26 @@
+{
+  "name": "skillforge-ai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SkillForge AI - AI-powered technical assessment and recruitment platform",
+  "workspaces": [
+    "apps/web",
+    "apps/api",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev --workspace=@skillforge/web",
+    "dev:api": "npm run start:dev --workspace=@skillforge/api",
+    "build": "npm run build --workspace=@skillforge/shared-types && npm run build --workspace=@skillforge/validation && npm run build --workspace=@skillforge/api && npm run build --workspace=@skillforge/web",
+    "build:api": "npm run build --workspace=@skillforge/api",
+    "build:web": "npm run build --workspace=@skillforge/web",
+    "lint": "npm run lint --workspace=@skillforge/api && npm run lint --workspace=@skillforge/web",
+    "test": "npm run test --workspace=@skillforge/api",
+    "prisma:generate": "npm run prisma:generate --workspace=@skillforge/api",
+    "prisma:validate": "npm run prisma:validate --workspace=@skillforge/api"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}
