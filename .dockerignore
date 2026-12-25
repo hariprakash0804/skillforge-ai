@@ -1,0 +1,36 @@
+# Dependencies
+node_modules
+**/node_modules
+
+# Build outputs
+dist
+**/dist
+.next
+**/.next
+out
+coverage
+
+# Git & editor
+.git
+.gitignore
+.vscode
+.idea
+
+# Environment & secrets (NEVER copy into Docker images)
+.env
+**/.env
+.env.*
+**/.env.*
+!.env.example
+!**/.env.example
+
+# Logs & local uploads
+*.log
+npm-debug.log*
+uploads
+**/uploads
+
+# Docs & Python venv
+docs
+**/.venv
+**/__pycache__
