@@ -1,5 +1,7 @@
 import {
+  BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   InternalServerErrorException,
   Logger,
@@ -7,10 +9,22 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { User, UserRole, UserStatus } from '@prisma/client';
-import type { AuthTokenResponse, AuthUser } from '@skillforge/shared-types';
+import {
+  MembershipStatus,
+  OrganizationStatus,
+  User,
+  UserRole,
+  UserStatus,
+} from '@prisma/client';
+import type {
+  AuthTokenResponse,
+  AuthUser,
+  OrganizationAuthResponse,
+  OrganizationLoginResponse,
+} from '@skillforge/shared-types';
 import { Algorithm, hash as argon2Hash, verify as argon2Verify } from '@node-rs/argon2';
 import { createHash, randomUUID } from 'node:crypto';
+import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
   AccessTokenPayload,
@@ -18,10 +32,11 @@ import type {
   SessionMetadata,
 } from './auth.types';
 import type { LoginDto } from './dto/login.dto';
+import type { OrganizationRegisterDto } from './dto/organization-auth.dto';
 import type { RegisterDto } from './dto/register.dto';
 
-export interface AuthResult {
-  response: AuthTokenResponse;
+export interface AuthResult<T = AuthTokenResponse> {
+  response: T;
   refreshToken: string;
   refreshMaxAgeMs: number;
 }
@@ -38,6 +53,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    private readonly auditService: AuditService,
   ) {}
 
   async register(dto: RegisterDto, meta: SessionMetadata = {}): Promise<AuthResult> {
@@ -82,6 +98,157 @@ export class AuthService {
     }
 
     return this.createSession(user, meta);
+  }
+
+  async registerOrganization(
+    dto: OrganizationRegisterDto,
+    meta: SessionMetadata = {},
+  ): Promise<AuthResult<OrganizationAuthResponse>> {
+    const email = dto.email.trim().toLowerCase();
+    const orgName = dto.organizationName.trim();
+    const slug = this.slugifyOrganizationName(orgName);
+    if (!slug) {
+      throw new BadRequestException('Organization name must contain letters or numbers');
+    }
+
+    const { firstName, lastName } = this.splitName(dto.name);
+    const passwordHash = await this.hashPassword(dto.password);
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const existingUser = await tx.user.findUnique({ where: { email } });
+      if (existingUser) {
+        throw new ConflictException('An account with this email already exists');
+      }
+
+      const existingOrg = await tx.organization.findUnique({ where: { slug } });
+      if (existingOrg) {
+        throw new ConflictException('An organization with this name already exists');
+      }
+
+      const user = await tx.user.create({
+        data: {
+          email,
+          passwordHash,
+          firstName,
+          lastName,
+          role: UserRole.ORGANIZATION_ADMIN, // Never allow SUPER_ADMIN via registration
+          status: UserStatus.ACTIVE,
+          isVerified: false,
+          isActive: true,
+        },
+      });
+
+      const organization = await tx.organization.create({
+        data: {
+          name: orgName,
+          slug,
+          status: OrganizationStatus.ACTIVE,
+          isActive: true,
+        },
+      });
+
+      await tx.organizationMember.create({
+        data: {
+          organizationId: organization.id,
+          userId: user.id,
+          role: UserRole.ORGANIZATION_ADMIN,
+          status: MembershipStatus.ACTIVE,
+        },
+      });
+
+      await this.auditService.record(
+        {
+          organizationId: organization.id,
+          actorId: user.id,
+          action: 'ORGANIZATION_CREATED',
+          entityType: 'Organization',
+          entityId: organization.id,
+          metadata: {
+            name: organization.name,
+            slug: organization.slug,
+            source: 'organization_registration',
+          },
+        },
+        tx,
+      );
+
+      const issued = await this.issueTokens(user);
+      await tx.refreshToken.create({
+        data: {
+          userId: user.id,
+          tokenHash: this.hashToken(issued.refreshToken),
+          expiresAt: new Date(Date.now() + issued.refreshMaxAgeMs),
+          userAgent: meta.userAgent?.slice(0, 500),
+          ipAddress: meta.ipAddress?.slice(0, 100),
+        },
+      });
+
+      return { user, organization, ...issued };
+    });
+
+    return {
+      response: {
+        accessToken: result.accessToken,
+        expiresIn: result.accessExpiresIn,
+        user: this.mapUser(result.user),
+        organization: {
+          id: result.organization.id,
+          name: result.organization.name,
+          slug: result.organization.slug,
+        },
+      },
+      refreshToken: result.refreshToken,
+      refreshMaxAgeMs: result.refreshMaxAgeMs,
+    };
+  }
+
+  async loginOrganization(
+    dto: LoginDto,
+    meta: SessionMetadata = {},
+  ): Promise<AuthResult<OrganizationLoginResponse>> {
+    const email = dto.email.trim().toLowerCase();
+    const user = await this.prisma.user.findUnique({ where: { email } });
+
+    if (!user || user.deletedAt || !user.isActive || user.status !== UserStatus.ACTIVE) {
+      await this.verifyPassword(await this.getDummyHash(), dto.password);
+      throw new UnauthorizedException('Invalid email or password');
+    }
+
+    const valid = await this.verifyPassword(user.passwordHash, dto.password);
+    if (!valid) {
+      throw new UnauthorizedException('Invalid email or password');
+    }
+
+    const allowedOrgRoles: UserRole[] = [UserRole.ORGANIZATION_ADMIN, UserRole.RECRUITER];
+    const activeMembership = await this.prisma.organizationMember.findFirst({
+      where: {
+        userId: user.id,
+        status: MembershipStatus.ACTIVE,
+        role: { in: allowedOrgRoles },
+        organization: {
+          deletedAt: null,
+          status: OrganizationStatus.ACTIVE,
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { organizationId: true },
+    });
+
+    if (user.role !== UserRole.SUPER_ADMIN && !activeMembership) {
+      throw new ForbiddenException(
+        'This account does not have organization member access.',
+      );
+    }
+
+    const session = await this.createSession(user, meta);
+    return {
+      response: {
+        ...session.response,
+        organizationId: activeMembership?.organizationId ?? null,
+      },
+      refreshToken: session.refreshToken,
+      refreshMaxAgeMs: session.refreshMaxAgeMs,
+    };
   }
 
   async refresh(refreshToken: string | undefined, meta: SessionMetadata = {}): Promise<AuthResult> {
@@ -323,6 +490,15 @@ export class AuthService {
 
   private hashToken(token: string): string {
     return createHash('sha256').update(token).digest('hex');
+  }
+
+  private slugifyOrganizationName(name: string): string {
+    return name
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 80);
   }
 
   private splitName(fullName: string): { firstName: string; lastName: string } {

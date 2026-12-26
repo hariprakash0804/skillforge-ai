@@ -28,8 +28,11 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
 
   if (isLoading) {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-brand-600" aria-label="Loading session" />
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-sf-bg text-sf-muted">
+        <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[#7C5CFF]/30 bg-[#7C5CFF]/15">
+          <Loader2 className="h-5 w-5 animate-spin text-[#A78BFA]" aria-label="Loading session" />
+        </div>
+        <p className="text-xs font-medium text-sf-subtle">Verifying session...</p>
       </div>
     );
   }

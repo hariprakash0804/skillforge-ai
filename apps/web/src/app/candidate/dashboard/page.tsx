@@ -2,9 +2,14 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { AssessmentInvitationStatus, AttemptStatus } from '@skillforge/shared-types';
-import { CheckCircle2, Clock, Loader2, Mail, PlayCircle } from 'lucide-react';
+import { CheckCircle2, Clock, Mail, PlayCircle } from 'lucide-react';
 import Link from 'next/link';
 import { CandidateShell } from '@/components/shared/candidate-shell';
+import { StatusBadge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { KpiCard } from '@/components/ui/card';
+import { EmptyState, LoadingSkeleton } from '@/components/ui/empty-state';
+import { PageHeader } from '@/components/ui/page-header';
 import { useAuth } from '@/features/auth/auth-context';
 import { getCandidateAssessmentsAndAttempts } from '@/services/candidate';
 
@@ -26,88 +31,104 @@ export default function CandidateDashboardPage() {
 
   return (
     <CandidateShell>
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold text-navy-900">
-            Welcome back{user?.firstName ? `, ${user.firstName}` : ''}
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Track your invitations, active attempts, and completed assessments.
-          </p>
-        </div>
+      <PageHeader
+        eyebrow="Candidate Workspace"
+        title={`Welcome back${user?.firstName ? `, ${user.firstName}` : ''}`}
+        description="Track your invitations, active attempts, completed assessments, and progress."
+      />
 
-        {query.isLoading ? (
-          <div className="flex items-center gap-2 text-sm text-slate-500">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            Loading your workspace...
+      {query.isLoading ? (
+        <div className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <LoadingSkeleton className="h-28" />
+            <LoadingSkeleton className="h-28" />
+            <LoadingSkeleton className="h-28" />
           </div>
-        ) : (
-          <>
-            <div className="grid gap-4 sm:grid-cols-3">
-              <Link
-                href="/candidate/invitations"
-                className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:border-brand-600/40"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-slate-500">Pending Invitations</span>
-                  <Mail className="h-4 w-4 text-brand-600" />
-                </div>
-                <p className="mt-2 text-3xl font-bold text-navy-900">{pendingInvites.length}</p>
-              </Link>
-              <Link
-                href="/candidate/assessments"
-                className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:border-brand-600/40"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-slate-500">In Progress</span>
-                  <Clock className="h-4 w-4 text-amber-600" />
-                </div>
-                <p className="mt-2 text-3xl font-bold text-navy-900">{inProgress.length}</p>
-              </Link>
-              <Link
-                href="/candidate/history"
-                className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm hover:border-brand-600/40"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-slate-500">Completed</span>
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                </div>
-                <p className="mt-2 text-3xl font-bold text-navy-900">{completed.length}</p>
-              </Link>
-            </div>
+          <LoadingSkeleton className="h-44" />
+        </div>
+      ) : (
+        <div className="space-y-6">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Link href="/candidate/invitations">
+              <KpiCard
+                label="Pending Invitations"
+                value={pendingInvites.length}
+                hint="Awaiting your response"
+                icon={Mail}
+                accent="violet"
+              />
+            </Link>
+            <Link href="/candidate/assessments">
+              <KpiCard
+                label="In Progress"
+                value={inProgress.length}
+                hint="Active exam attempts"
+                icon={Clock}
+                accent="amber"
+              />
+            </Link>
+            <Link href="/candidate/history">
+              <KpiCard
+                label="Completed"
+                value={completed.length}
+                hint="Submitted & evaluated"
+                icon={CheckCircle2}
+                accent="emerald"
+              />
+            </Link>
+          </div>
 
-            {inProgress.length > 0 && (
-              <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-                <h2 className="text-base font-semibold text-navy-900">Continue active attempts</h2>
-                <div className="mt-4 space-y-3">
-                  {inProgress.map((attempt) => (
-                    <div
-                      key={attempt.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3"
-                    >
-                      <div>
-                        <p className="text-sm font-semibold text-navy-900">
+          {inProgress.length > 0 ? (
+            <div className="sf-card p-6">
+              <h2 className="text-base font-semibold text-sf-text">Continue active attempts</h2>
+              <div className="mt-4 space-y-3">
+                {inProgress.map((attempt) => (
+                  <div
+                    key={attempt.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sf-border bg-sf-bg/60 px-4 py-3.5"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-semibold text-sf-text">
                           {attempt.assessmentTitle ?? 'Assessment'}
                         </p>
-                        <p className="text-xs text-slate-500">
-                          {Math.ceil(attempt.remainingSeconds / 60)} min remaining
-                        </p>
+                        <StatusBadge status={attempt.status} />
                       </div>
-                      <Link
-                        href={`/candidate/attempts/${attempt.id}/exam`}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-navy-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-navy-800"
-                      >
+                      <p className="mt-1 font-mono text-xs text-sf-muted">
+                        {Math.ceil(attempt.remainingSeconds / 60)} min remaining
+                      </p>
+                    </div>
+                    <Link href={`/candidate/attempts/${attempt.id}/exam`}>
+                      <Button size="sm">
                         <PlayCircle className="h-3.5 w-3.5" />
                         Resume exam
-                      </Link>
-                    </div>
-                  ))}
-                </div>
+                      </Button>
+                    </Link>
+                  </div>
+                ))}
               </div>
-            )}
-          </>
-        )}
-      </div>
+            </div>
+          ) : (
+            <EmptyState
+              icon={PlayCircle}
+              title="No active assessment attempts"
+              description="Check your invitations or available assessments to begin, or practice with an AI interview."
+              action={
+                <div className="flex flex-wrap justify-center gap-2.5">
+                  <Link href="/candidate/assessments">
+                    <Button size="sm">View assessments</Button>
+                  </Link>
+                  <Link href="/interviews">
+                    <Button variant="secondary" size="sm">
+                      Practice AI interview
+                    </Button>
+                  </Link>
+                </div>
+              }
+            />
+          )}
+        </div>
+      )}
     </CandidateShell>
   );
 }

@@ -124,6 +124,46 @@ describe('OrganizationsService', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
+  it('prevents a user from removing their own account with 403 Forbidden', async () => {
+    prismaMock.organizationMember.findFirst.mockResolvedValue({
+      id: 'mem-self',
+      organizationId: orgRecord.id,
+      userId: 'actor-self',
+      role: UserRole.ORGANIZATION_ADMIN,
+      status: MembershipStatus.ACTIVE,
+    });
+    prismaMock.organizationMember.count.mockResolvedValue(2);
+
+    await expect(
+      service.removeMember(orgRecord.id, 'mem-self', 'actor-self'),
+    ).rejects.toThrow(new ForbiddenException('You cannot delete your own account.'));
+    expect(prismaMock.organizationMember.update).not.toHaveBeenCalled();
+  });
+
+  it('allows an admin to remove another member and logs audit event', async () => {
+    prismaMock.organizationMember.findFirst.mockResolvedValue({
+      id: 'mem-other',
+      organizationId: orgRecord.id,
+      userId: 'other-user',
+      role: UserRole.RECRUITER,
+      status: MembershipStatus.ACTIVE,
+    });
+    prismaMock.organizationMember.update.mockResolvedValue({
+      id: 'mem-other',
+      status: MembershipStatus.REMOVED,
+    });
+
+    const result = await service.removeMember(orgRecord.id, 'mem-other', 'actor-admin');
+    expect(result.message).toBe('Member removed successfully');
+    expect(auditMock.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'MEMBER_REMOVED',
+        entityId: 'mem-other',
+      }),
+      prismaMock,
+    );
+  });
+
   it('soft-deletes (archives) an organization and logs audit event', async () => {
     prismaMock.organization.update.mockResolvedValue({
       ...orgRecord,

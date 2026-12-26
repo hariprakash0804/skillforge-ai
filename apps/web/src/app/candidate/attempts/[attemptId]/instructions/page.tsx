@@ -1,11 +1,13 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-
 import { useQuery } from '@tanstack/react-query';
-import { Clock, Loader2, PlayCircle } from 'lucide-react';
+import { Clock, FileText, Loader2, PlayCircle, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { ProtectedRoute } from '@/components/shared/protected-route';
+import { Button } from '@/components/ui/button';
+import { SkillForgeLogo } from '@/components/ui/logo';
+import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { getAttemptDetails } from '@/services/candidate';
 
 export default function AttemptInstructionsPage() {
@@ -17,52 +19,66 @@ export default function AttemptInstructionsPage() {
 
   return (
     <ProtectedRoute>
-      <div className="min-h-screen bg-slate-50 px-6 py-14">
-        <div className="mx-auto max-w-2xl rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
-          {query.isLoading && (
-            <div className="flex items-center gap-2 text-sm text-slate-500">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Loading instructions...
-            </div>
-          )}
-          {query.data && (
-            <>
-              <p className="text-xs font-semibold uppercase tracking-wide text-brand-600">
-                Assessment Instructions
-              </p>
-              <h1 className="mt-2 text-2xl font-bold text-navy-900">
-                {query.data.assessmentTitle ?? 'Assessment'}
-              </h1>
+      <div className="min-h-screen bg-sf-bg text-sf-text">
+        <header className="border-b border-sf-border bg-sf-secondary">
+          <div className="mx-auto flex max-w-4xl items-center justify-between px-6 py-3.5">
+            <SkillForgeLogo subtitle="Exam Readiness" />
+            <ThemeToggle />
+          </div>
+        </header>
 
-              <div className="mt-4 inline-flex items-center gap-2 rounded-lg bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-700">
-                <Clock className="h-4 w-4 text-slate-500" />
-                Time remaining: {Math.ceil(query.data.remainingSeconds / 60)} min · Total marks:{' '}
-                {query.data.totalMarks}
+        <main className="mx-auto max-w-2xl px-5 py-14">
+          <div className="sf-glass rounded-2xl border border-sf-border-strong p-8 shadow-sf-elevated">
+            {query.isLoading && (
+              <div className="flex items-center gap-2 text-sm text-sf-muted">
+                <Loader2 className="h-4 w-4 animate-spin text-[#A78BFA]" />
+                Loading instructions...
               </div>
+            )}
+            {query.data && (
+              <>
+                <p className="text-xs font-semibold uppercase tracking-widest text-[#A78BFA]">
+                  Assessment Instructions
+                </p>
+                <h1 className="mt-2 text-2xl font-bold tracking-tight text-sf-text">
+                  {query.data.assessmentTitle ?? 'Assessment'}
+                </h1>
 
-              <div className="mt-5 whitespace-pre-wrap rounded-lg border border-slate-100 bg-slate-50 p-4 text-sm leading-relaxed text-slate-700">
-                {query.data.instructions ||
-                  'Answer all questions carefully. Your answers are saved automatically as you work.'}
-              </div>
+                <div className="mt-4 flex flex-wrap gap-2.5 text-xs font-medium">
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-sf-border bg-sf-bg/60 px-3 py-1.5 text-sf-text">
+                    <Clock className="h-3.5 w-3.5 text-[#38BDF8]" />
+                    {Math.ceil(query.data.remainingSeconds / 60)} min remaining
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-sf-border bg-sf-bg/60 px-3 py-1.5 text-sf-text">
+                    <FileText className="h-3.5 w-3.5 text-[#A78BFA]" />
+                    Total marks: {query.data.totalMarks}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-1.5 text-emerald-400">
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    Autosave active
+                  </span>
+                </div>
 
-              <div className="mt-6 flex justify-end gap-3">
-                <Link
-                  href="/candidate/assessments"
-                  className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  Back
-                </Link>
-                <Link
-                  href={`/candidate/attempts/${attemptId}/exam`}
-                  className="inline-flex items-center gap-2 rounded-lg bg-navy-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-navy-800"
-                >
-                  <PlayCircle className="h-4 w-4" />
-                  Begin exam
-                </Link>
-              </div>
-            </>
-          )}
-        </div>
+                <div className="mt-5 whitespace-pre-wrap rounded-xl border border-sf-border bg-sf-bg/60 p-4 text-sm leading-relaxed text-sf-muted">
+                  {query.data.instructions ||
+                    'Answer all questions carefully. Your answers are saved automatically as you work.'}
+                </div>
+
+                <div className="mt-7 flex justify-end gap-3">
+                  <Link href="/candidate/assessments">
+                    <Button variant="secondary">Back</Button>
+                  </Link>
+                  <Link href={`/candidate/attempts/${attemptId}/exam`}>
+                    <Button>
+                      <PlayCircle className="h-4 w-4" />
+                      Begin exam
+                    </Button>
+                  </Link>
+                </div>
+              </>
+            )}
+          </div>
+        </main>
       </div>
     </ProtectedRoute>
   );

@@ -1,8 +1,9 @@
-import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { UserRole, UserStatus } from '@prisma/client';
+import { MembershipStatus, OrganizationStatus, UserRole, UserStatus } from '@prisma/client';
 import { Algorithm, hash as argon2Hash } from '@node-rs/argon2';
+import type { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from './auth.service';
 
@@ -12,10 +13,19 @@ const REFRESH_SECRET = 'test-refresh-secret-minimum-32-characters-long';
 describe('AuthService', () => {
   let service: AuthService;
   let jwtService: JwtService;
+  let auditMock: { record: jest.Mock };
   let prismaMock: {
     user: {
       findUnique: jest.Mock;
       create: jest.Mock;
+    };
+    organization: {
+      findUnique: jest.Mock;
+      create: jest.Mock;
+    };
+    organizationMember: {
+      create: jest.Mock;
+      findFirst: jest.Mock;
     };
     refreshToken: {
       create: jest.Mock;
@@ -56,6 +66,14 @@ describe('AuthService', () => {
         findUnique: jest.fn(),
         create: jest.fn(),
       },
+      organization: {
+        findUnique: jest.fn(),
+        create: jest.fn(),
+      },
+      organizationMember: {
+        create: jest.fn(),
+        findFirst: jest.fn(),
+      },
       refreshToken: {
         create: jest.fn(),
         findUnique: jest.fn(),
@@ -64,6 +82,8 @@ describe('AuthService', () => {
       },
       $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(prismaMock)),
     };
+
+    auditMock = { record: jest.fn().mockResolvedValue(undefined) };
 
     const configMock = {
       get: jest.fn((key: string) => {
@@ -82,6 +102,7 @@ describe('AuthService', () => {
       prismaMock as unknown as PrismaService,
       jwtService,
       configMock,
+      auditMock as unknown as AuditService,
     );
   });
 
@@ -272,5 +293,99 @@ describe('AuthService', () => {
       where: { userId: baseUser.id, revokedAt: null },
       data: { revokedAt: expect.any(Date) },
     });
+  });
+
+  it('registers an organization atomically with ORGANIZATION_ADMIN role and audit log', async () => {
+    prismaMock.user.findUnique.mockResolvedValue(null);
+    prismaMock.organization.findUnique.mockResolvedValue(null);
+    prismaMock.user.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+      ...baseUser,
+      ...data,
+      id: 'org-admin-1',
+    }));
+    prismaMock.organization.create.mockResolvedValue({
+      id: 'org-1',
+      name: 'Acme Engineering',
+      slug: 'acme-engineering',
+      status: OrganizationStatus.ACTIVE,
+      isActive: true,
+    });
+    prismaMock.organizationMember.create.mockResolvedValue({ id: 'mem-1' });
+    prismaMock.refreshToken.create.mockResolvedValue({ id: 'rt-org-1' });
+
+    const result = await service.registerOrganization({
+      organizationName: 'Acme Engineering',
+      name: 'Alex Morgan',
+      email: 'alex@acme.com',
+      password: 'StrongP@ss123',
+      acceptTerms: true,
+    });
+
+    expect(result.response.user.role).toBe(UserRole.ORGANIZATION_ADMIN);
+    expect(result.response.organization.slug).toBe('acme-engineering');
+    expect(prismaMock.organizationMember.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        organizationId: 'org-1',
+        userId: 'org-admin-1',
+        role: UserRole.ORGANIZATION_ADMIN,
+        status: MembershipStatus.ACTIVE,
+      }),
+    });
+    expect(auditMock.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationId: 'org-1',
+        action: 'ORGANIZATION_CREATED',
+      }),
+      prismaMock,
+    );
+  });
+
+  it('rejects duplicate organization registration email or slug', async () => {
+    prismaMock.user.findUnique.mockResolvedValueOnce(baseUser);
+    await expect(
+      service.registerOrganization({
+        organizationName: 'Acme Engineering',
+        name: 'Alex Morgan',
+        email: 'priya@example.com',
+        password: 'StrongP@ss123',
+        acceptTerms: true,
+      }),
+    ).rejects.toThrow(ConflictException);
+
+    prismaMock.user.findUnique.mockResolvedValueOnce(null);
+    prismaMock.organization.findUnique.mockResolvedValueOnce({ id: 'existing-org' });
+    await expect(
+      service.registerOrganization({
+        organizationName: 'Acme Engineering',
+        name: 'Alex Morgan',
+        email: 'new@acme.com',
+        password: 'StrongP@ss123',
+        acceptTerms: true,
+      }),
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('allows organization login for active admin/recruiter and rejects candidate-only accounts', async () => {
+    prismaMock.user.findUnique.mockResolvedValue(baseUser);
+    prismaMock.organizationMember.findFirst.mockResolvedValueOnce(null);
+
+    await expect(
+      service.loginOrganization({
+        email: 'priya@example.com',
+        password: 'StrongP@ss123',
+      }),
+    ).rejects.toThrow(ForbiddenException);
+
+    prismaMock.organizationMember.findFirst.mockResolvedValueOnce({
+      organizationId: 'org-1',
+    });
+    prismaMock.refreshToken.create.mockResolvedValue({ id: 'rt-org-login' });
+
+    const ok = await service.loginOrganization({
+      email: 'priya@example.com',
+      password: 'StrongP@ss123',
+    });
+    expect(ok.response.organizationId).toBe('org-1');
+    expect(ok.response.accessToken).toBeTruthy();
   });
 });

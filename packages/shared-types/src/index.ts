@@ -84,6 +84,18 @@ export interface AuthTokenResponse {
   user: AuthUser;
 }
 
+export interface OrganizationAuthResponse extends AuthTokenResponse {
+  organization: {
+    id: string;
+    name: string;
+    slug: string;
+  };
+}
+
+export interface OrganizationLoginResponse extends AuthTokenResponse {
+  organizationId: string | null;
+}
+
 export enum AssessmentStatus {
   DRAFT = 'DRAFT',
   PUBLISHED = 'PUBLISHED',

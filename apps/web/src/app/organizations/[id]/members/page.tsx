@@ -7,6 +7,7 @@ import { MembershipStatus, UserRole } from '@skillforge/shared-types';
 import { AlertCircle, CheckCircle2, Loader2, Trash2, UserPlus, X } from 'lucide-react';
 import { useState } from 'react';
 import { OrgShell } from '@/components/shared/org-shell';
+import { useAuth } from '@/features/auth/auth-context';
 import { ApiError } from '@/lib/api-client';
 import {
   createOrganizationInvitation,
@@ -24,6 +25,7 @@ const ASSIGNABLE_ROLES = [
 
 export default function OrganizationMembersPage() {
   const { id } = useParams<{ id: string }>();
+  const { user: currentUser } = useAuth();
   const queryClient = useQueryClient();
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(
     null,
@@ -219,14 +221,33 @@ export default function OrganizationMembersPage() {
                             >
                               {member.status === MembershipStatus.ACTIVE ? 'Suspend' : 'Reactivate'}
                             </button>
-                            <button
-                              type="button"
-                              aria-label={`Remove ${member.user.email}`}
-                              onClick={() => removeMutation.mutate(member.id)}
-                              className="rounded-lg border border-red-200 p-1.5 text-red-600 hover:bg-red-50"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            {(() => {
+                              const isSelf = currentUser?.id === member.userId;
+                              return (
+                                <button
+                                  type="button"
+                                  disabled={isSelf || removeMutation.isPending}
+                                  title={
+                                    isSelf
+                                      ? 'You cannot delete your own account.'
+                                      : `Remove ${member.user.email}`
+                                  }
+                                  aria-label={
+                                    isSelf
+                                      ? 'You cannot delete your own account.'
+                                      : `Remove ${member.user.email}`
+                                  }
+                                  onClick={() => {
+                                    if (!isSelf) {
+                                      removeMutation.mutate(member.id);
+                                    }
+                                  }}
+                                  className="rounded-lg border border-red-200 p-1.5 text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-300 disabled:hover:bg-transparent"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              );
+                            })()}
                           </div>
                         </td>
                       )}

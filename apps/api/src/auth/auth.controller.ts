@@ -37,6 +37,11 @@ import {
 } from './dto/auth-response.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { LoginDto } from './dto/login.dto';
+import {
+  OrganizationAuthResponseDto,
+  OrganizationLoginResponseDto,
+  OrganizationRegisterDto,
+} from './dto/organization-auth.dto';
 import { RegisterDto } from './dto/register.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 
@@ -80,6 +85,43 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<AuthResponseDto> {
     const result = await this.authService.login(dto, this.extractMeta(req));
+    this.setRefreshCookie(res, result.refreshToken, result.refreshMaxAgeMs);
+    return result.response;
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('organization/register')
+  @ApiOperation({ summary: 'Register a new organization and its initial ORGANIZATION_ADMIN' })
+  @ApiCreatedResponse({
+    type: OrganizationAuthResponseDto,
+    description: 'Organization and administrator account created',
+  })
+  @ApiConflictResponse({ description: 'Email or organization name is already registered' })
+  async registerOrganization(
+    @Body() dto: OrganizationRegisterDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<OrganizationAuthResponseDto> {
+    const result = await this.authService.registerOrganization(dto, this.extractMeta(req));
+    this.setRefreshCookie(res, result.refreshToken, result.refreshMaxAgeMs);
+    return result.response;
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('organization/login')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Authenticate an organization member (admin, recruiter, or super admin)' })
+  @ApiOkResponse({ type: OrganizationLoginResponseDto, description: 'Organization login successful' })
+  @ApiUnauthorizedResponse({ description: 'Invalid email or password' })
+  @ApiForbiddenResponse({ description: 'Account does not have organization member access' })
+  async loginOrganization(
+    @Body() dto: LoginDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<OrganizationLoginResponseDto> {
+    const result = await this.authService.loginOrganization(dto, this.extractMeta(req));
     this.setRefreshCookie(res, result.refreshToken, result.refreshMaxAgeMs);
     return result.response;
   }

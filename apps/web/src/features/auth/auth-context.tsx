@@ -1,6 +1,11 @@
 'use client';
 
-import type { AuthUser, UserRole } from '@skillforge/shared-types';
+import type {
+  AuthUser,
+  OrganizationAuthResponse,
+  OrganizationLoginResponse,
+  UserRole,
+} from '@skillforge/shared-types';
 import {
   createContext,
   useCallback,
@@ -11,12 +16,15 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  loginOrganizationRequest,
   loginRequest,
   logoutAllRequest,
   logoutRequest,
   refreshSessionRequest,
+  registerOrganizationRequest,
   registerRequest,
   type LoginPayload,
+  type OrganizationRegisterPayload,
   type RegisterPayload,
 } from '@/services/auth';
 
@@ -26,6 +34,10 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   login: (payload: LoginPayload) => Promise<AuthUser>;
   register: (payload: RegisterPayload) => Promise<AuthUser>;
+  loginOrganization: (payload: LoginPayload) => Promise<OrganizationLoginResponse>;
+  registerOrganization: (
+    payload: OrganizationRegisterPayload,
+  ) => Promise<OrganizationAuthResponse>;
   logout: () => Promise<void>;
   logoutAll: () => Promise<void>;
   hasRole: (...roles: UserRole[]) => boolean;
@@ -74,6 +86,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return data.user;
   }, []);
 
+  const loginOrganization = useCallback(
+    async (payload: LoginPayload): Promise<OrganizationLoginResponse> => {
+      const data = await loginOrganizationRequest(payload);
+      setUser(data.user);
+      return data;
+    },
+    [],
+  );
+
+  const registerOrganization = useCallback(
+    async (payload: OrganizationRegisterPayload): Promise<OrganizationAuthResponse> => {
+      const data = await registerOrganizationRequest(payload);
+      setUser(data.user);
+      return data;
+    },
+    [],
+  );
+
   const logout = useCallback(async (): Promise<void> => {
     await logoutRequest();
     setUser(null);
@@ -99,11 +129,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAuthenticated: Boolean(user),
       login,
       register,
+      loginOrganization,
+      registerOrganization,
       logout,
       logoutAll,
       hasRole,
     }),
-    [user, isLoading, login, register, logout, logoutAll, hasRole],
+    [user, isLoading, login, register, loginOrganization, registerOrganization, logout, logoutAll, hasRole],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

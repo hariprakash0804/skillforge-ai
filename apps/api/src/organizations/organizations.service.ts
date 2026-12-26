@@ -355,6 +355,10 @@ export class OrganizationsService {
         throw new NotFoundException('Organization member not found');
       }
 
+      if (existing.userId === actorId) {
+        throw new ForbiddenException('You cannot delete your own account.');
+      }
+
       if (
         existing.role === UserRole.ORGANIZATION_ADMIN &&
         existing.status === MembershipStatus.ACTIVE

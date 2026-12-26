@@ -45,6 +45,7 @@ export default function ForgotPasswordPage() {
 
   return (
     <AuthShell
+      variant="default"
       title="Password reset unavailable"
       subtitle="Self-service password reset email delivery is not configured in this environment yet."
       footer={

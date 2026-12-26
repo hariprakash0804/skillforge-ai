@@ -35,6 +35,7 @@ export default function AcceptInvitationPage() {
   return (
     <ProtectedRoute>
       <AuthShell
+        variant="organization"
         title="Accept invitation"
         subtitle="Paste the invitation token issued for your signed-in email address."
         footer={

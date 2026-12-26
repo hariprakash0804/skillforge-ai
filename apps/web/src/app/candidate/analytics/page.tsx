@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { Loader2 } from 'lucide-react';
+import { Award, CheckCircle2, TrendingUp, Trophy } from 'lucide-react';
 import {
   CartesianGrid,
   Line,
@@ -12,6 +12,9 @@ import {
   YAxis,
 } from 'recharts';
 import { CandidateShell } from '@/components/shared/candidate-shell';
+import { KpiCard } from '@/components/ui/card';
+import { EmptyState, LoadingSkeleton } from '@/components/ui/empty-state';
+import { PageHeader } from '@/components/ui/page-header';
 import { getCandidateAnalytics } from '@/services/analytics';
 
 export default function CandidateAnalyticsPage() {
@@ -22,76 +25,85 @@ export default function CandidateAnalyticsPage() {
 
   return (
     <CandidateShell>
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold text-navy-900">Your Performance Analytics</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Track your scores and improvement over time.
-          </p>
-        </div>
+      <PageHeader
+        eyebrow="Personal Insights"
+        title="Your Performance Analytics"
+        description="Track your scores, milestones, and improvement across evaluated assessments."
+      />
 
-        {query.isLoading && (
-          <div className="flex items-center gap-2 text-sm text-slate-500">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            Loading analytics...
+      {query.isLoading && (
+        <div className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <LoadingSkeleton key={i} className="h-28" />
+            ))}
           </div>
-        )}
+          <LoadingSkeleton className="h-80" />
+        </div>
+      )}
 
-        {query.data && (
-          <>
-            <div className="grid gap-4 sm:grid-cols-4">
-              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                <p className="text-xs text-slate-500">Completed</p>
-                <p className="mt-1 text-3xl font-bold text-navy-900">
-                  {query.data.totalCompleted}
-                </p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                <p className="text-xs text-slate-500">Average Score</p>
-                <p className="mt-1 text-3xl font-bold text-navy-900">
-                  {query.data.averageScore}%
-                </p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                <p className="text-xs text-slate-500">Best Score</p>
-                <p className="mt-1 text-3xl font-bold text-emerald-600">
-                  {query.data.bestScore}%
-                </p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                <p className="text-xs text-slate-500">Passed</p>
-                <p className="mt-1 text-3xl font-bold text-navy-900">{query.data.passedCount}</p>
-              </div>
-            </div>
+      {query.data && (
+        <div className="space-y-6">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <KpiCard
+              label="Completed"
+              value={query.data.totalCompleted}
+              icon={CheckCircle2}
+              accent="violet"
+            />
+            <KpiCard
+              label="Average Score"
+              value={`${query.data.averageScore}%`}
+              icon={TrendingUp}
+              accent="cyan"
+            />
+            <KpiCard
+              label="Best Score"
+              value={`${query.data.bestScore}%`}
+              icon={Trophy}
+              accent="emerald"
+            />
+            <KpiCard
+              label="Passed"
+              value={query.data.passedCount}
+              icon={Award}
+              accent="amber"
+            />
+          </div>
 
-            <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-              <h2 className="text-sm font-semibold text-navy-900">Score Trend</h2>
-              {query.data.trend.length === 0 ? (
-                <p className="py-12 text-center text-sm text-slate-500">
-                  Complete an evaluated assessment to see your score trend.
-                </p>
-              ) : (
-                <div className="mt-4 h-64">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={query.data.trend}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                      <XAxis dataKey="date" fontSize={12} />
-                      <YAxis domain={[0, 100]} fontSize={12} />
-                      <Tooltip />
-                      <Line
-                        type="monotone"
-                        dataKey="percentage"
-                        stroke="#2563EB"
-                        strokeWidth={2}
-                      />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-            </div>
-          </>
-        )}
-      </div>
+          <div className="sf-card p-6">
+            <h2 className="text-sm font-semibold text-sf-text">Score Trend</h2>
+            {query.data.trend.length === 0 ? (
+              <div className="py-8">
+                <EmptyState
+                  icon={TrendingUp}
+                  title="No trend data yet"
+                  description="Complete an evaluated assessment to see your score trend over time."
+                />
+              </div>
+            ) : (
+              <div className="mt-4 h-72">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={query.data.trend}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
+                    <XAxis dataKey="date" fontSize={12} stroke="#94A3B8" />
+                    <YAxis domain={[0, 100]} fontSize={12} stroke="#94A3B8" />
+                    <Tooltip />
+                    <Line
+                      type="monotone"
+                      dataKey="percentage"
+                      stroke="#7C5CFF"
+                      strokeWidth={2.5}
+                      dot={{ fill: '#38BDF8', r: 4, strokeWidth: 0 }}
+                      activeDot={{ fill: '#7C5CFF', r: 6 }}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </CandidateShell>
   );
 }

@@ -1,11 +1,14 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { UserRole } from '@skillforge/shared-types';
-import { Loader2, Search } from 'lucide-react';
-import Link from 'next/link';
+import { Building2, Search } from 'lucide-react';
 import { useState } from 'react';
-import { ProtectedRoute } from '@/components/shared/protected-route';
+import { AdminShell } from '@/components/shared/admin-shell';
+import { StatusBadge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { EmptyState, LoadingSkeleton } from '@/components/ui/empty-state';
+import { Input } from '@/components/ui/input';
+import { PageHeader } from '@/components/ui/page-header';
 import { listAdminOrganizations, updateAdminOrgStatus } from '@/services/analytics';
 
 export default function AdminOrganizationsPage() {
@@ -22,68 +25,80 @@ export default function AdminOrganizationsPage() {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['admin-orgs'] }),
   });
 
+  const items = query.data?.items ?? [];
+
   return (
-    <ProtectedRoute allowedRoles={[UserRole.SUPER_ADMIN]}>
-      <div className="min-h-screen bg-slate-50 px-6 py-8">
-        <div className="mx-auto max-w-6xl space-y-6">
-          <div className="flex items-center justify-between">
-            <h1 className="text-2xl font-bold text-navy-900">Manage Organizations</h1>
-            <Link href="/admin/dashboard" className="text-sm font-medium text-brand-600">
-              Back to Admin
-            </Link>
-          </div>
-          <div className="relative max-w-md">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search organizations..."
-              className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm"
-            />
-          </div>
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-            {query.isLoading ? (
-              <div className="flex items-center gap-2 p-6 text-sm text-slate-500">
-                <Loader2 className="h-4 w-4 animate-spin" /> Loading...
-              </div>
-            ) : (
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
-                  <tr>
-                    <th className="px-5 py-3">Organization</th>
-                    <th className="px-5 py-3">Status</th>
-                    <th className="px-5 py-3">Members</th>
-                    <th className="px-5 py-3 text-right">Action</th>
+    <AdminShell>
+      <PageHeader
+        eyebrow="Platform Governance"
+        title="Manage Organizations"
+        description="Search workspaces, review membership counts, and manage lifecycle status."
+        breadcrumbs={[
+          { label: 'Admin', href: '/admin/dashboard' },
+          { label: 'Organizations' },
+        ]}
+      />
+
+      <div className="mb-5 max-w-md relative">
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-sf-subtle" />
+        <Input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search organizations..."
+          className="pl-10"
+        />
+      </div>
+
+      {query.isLoading ? (
+        <LoadingSkeleton className="h-64" />
+      ) : items.length === 0 ? (
+        <EmptyState
+          icon={Building2}
+          title="No organizations found"
+          description="Try adjusting your search filter."
+        />
+      ) : (
+        <div className="sf-card overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-sf-border bg-sf-bg/60 text-xs font-semibold uppercase tracking-wider text-sf-subtle">
+                <tr>
+                  <th className="px-5 py-3.5">Organization</th>
+                  <th className="px-5 py-3.5">Status</th>
+                  <th className="px-5 py-3.5">Members</th>
+                  <th className="px-5 py-3.5 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-sf-border">
+                {items.map((o) => (
+                  <tr key={o.id} className="transition-colors hover:bg-sf-elevated/50">
+                    <td className="px-5 py-4 font-medium text-sf-text">{o.name}</td>
+                    <td className="px-5 py-4">
+                      <StatusBadge status={o.status} />
+                    </td>
+                    <td className="px-5 py-4 font-mono text-xs text-sf-muted">{o._count.members}</td>
+                    <td className="px-5 py-4 text-right">
+                      <Button
+                        variant={o.status === 'ACTIVE' ? 'danger' : 'secondary'}
+                        size="sm"
+                        loading={statusMutation.isPending}
+                        onClick={() =>
+                          statusMutation.mutate({
+                            id: o.id,
+                            status: o.status === 'ACTIVE' ? 'ARCHIVED' : 'ACTIVE',
+                          })
+                        }
+                      >
+                        {o.status === 'ACTIVE' ? 'Archive' : 'Reactivate'}
+                      </Button>
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {(query.data?.items ?? []).map((o) => (
-                    <tr key={o.id}>
-                      <td className="px-5 py-3.5 font-medium text-navy-900">{o.name}</td>
-                      <td className="px-5 py-3.5 text-xs">{o.status}</td>
-                      <td className="px-5 py-3.5">{o._count.members}</td>
-                      <td className="px-5 py-3.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            statusMutation.mutate({
-                              id: o.id,
-                              status: o.status === 'ACTIVE' ? 'ARCHIVED' : 'ACTIVE',
-                            })
-                          }
-                          className="rounded-lg border border-slate-200 px-3 py-1 text-xs font-medium"
-                        >
-                          {o.status === 'ACTIVE' ? 'Archive' : 'Reactivate'}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
-      </div>
-    </ProtectedRoute>
+      )}
+    </AdminShell>
   );
 }

@@ -1,4 +1,9 @@
-import type { AuthTokenResponse, AuthUser } from '@skillforge/shared-types';
+import type {
+  AuthTokenResponse,
+  AuthUser,
+  OrganizationAuthResponse,
+  OrganizationLoginResponse,
+} from '@skillforge/shared-types';
 import { apiRequest, setAccessToken } from '@/lib/api-client';
 
 export interface LoginPayload {
@@ -10,6 +15,14 @@ export interface RegisterPayload {
   name: string;
   email: string;
   password: string;
+}
+
+export interface OrganizationRegisterPayload {
+  organizationName: string;
+  name: string;
+  email: string;
+  password: string;
+  acceptTerms: boolean;
 }
 
 export async function registerRequest(payload: RegisterPayload): Promise<AuthTokenResponse> {
@@ -24,6 +37,30 @@ export async function registerRequest(payload: RegisterPayload): Promise<AuthTok
 
 export async function loginRequest(payload: LoginPayload): Promise<AuthTokenResponse> {
   const data = await apiRequest<AuthTokenResponse>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+    skipAuthRefresh: true,
+  });
+  setAccessToken(data.accessToken);
+  return data;
+}
+
+export async function registerOrganizationRequest(
+  payload: OrganizationRegisterPayload,
+): Promise<OrganizationAuthResponse> {
+  const data = await apiRequest<OrganizationAuthResponse>('/auth/organization/register', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+    skipAuthRefresh: true,
+  });
+  setAccessToken(data.accessToken);
+  return data;
+}
+
+export async function loginOrganizationRequest(
+  payload: LoginPayload,
+): Promise<OrganizationLoginResponse> {
+  const data = await apiRequest<OrganizationLoginResponse>('/auth/organization/login', {
     method: 'POST',
     body: JSON.stringify(payload),
     skipAuthRefresh: true,
