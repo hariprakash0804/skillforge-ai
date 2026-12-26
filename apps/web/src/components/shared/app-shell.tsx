@@ -65,16 +65,23 @@ export function AppShell({
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const notifRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMobileOpen(false);
+    setNotifOpen(false);
+    setMenuOpen(false);
   }, [pathname]);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
         setMenuOpen(false);
+      }
+      if (notifRef.current && !notifRef.current.contains(event.target as Node)) {
+        setNotifOpen(false);
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
@@ -269,28 +276,49 @@ export function AppShell({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => router.push('/organizations')}
-              aria-label="Quick navigation"
+              onClick={() =>
+                router.push(
+                  user?.role === 'CANDIDATE' ? '/candidate/dashboard' : '/organizations',
+                )
+              }
+              aria-label="Quick switch workspace"
               className="hidden h-9 items-center gap-2 rounded-lg border border-sf-border bg-sf-card px-3 text-xs text-sf-subtle transition hover:border-sf-border-strong hover:text-sf-text md:inline-flex"
             >
               <Search className="h-3.5 w-3.5" />
-              <span>Quick switch</span>
-              <kbd className="rounded border border-sf-border px-1.5 py-0.5 font-mono text-[10px] text-sf-subtle">
-                ⌘K
-              </kbd>
+              <span>{user?.role === 'CANDIDATE' ? 'Dashboard' : 'Workspaces'}</span>
             </button>
 
             <ThemeToggle />
 
-            <button
-              type="button"
-              aria-label="Notifications"
-              title="Notifications"
-              className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-sf-border bg-sf-card text-sf-muted transition hover:border-sf-border-strong hover:bg-sf-elevated hover:text-sf-text"
-            >
-              <Bell className="h-4 w-4" />
-              <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-[#7C5CFF]" />
-            </button>
+            <div className="relative" ref={notifRef}>
+              <button
+                type="button"
+                aria-label="Notifications"
+                aria-expanded={notifOpen}
+                onClick={() => setNotifOpen((prev) => !prev)}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-sf-border bg-sf-card text-sf-muted transition hover:border-sf-border-strong hover:bg-sf-elevated hover:text-sf-text"
+              >
+                <Bell className="h-4 w-4" />
+              </button>
+
+              <AnimatePresence>
+                {notifOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                    transition={{ duration: 0.14 }}
+                    className="sf-glass-strong absolute right-0 mt-2 w-64 rounded-xl border border-sf-border-strong p-4 shadow-sf-elevated"
+                  >
+                    <p className="text-xs font-semibold text-sf-text">Notifications</p>
+                    <p className="mt-1.5 text-xs text-sf-muted">
+                      You&apos;re all caught up. Real-time notifications are not yet enabled in this
+                      environment.
+                    </p>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
 
             <div className="relative" ref={menuRef}>
               <button

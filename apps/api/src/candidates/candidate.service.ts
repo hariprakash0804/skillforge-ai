@@ -3,7 +3,6 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
-  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -25,6 +24,7 @@ import type {
 } from '@skillforge/shared-types';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
+import { EmailService } from '../email/email.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { QuestionsService } from '../questions/questions.service';
 import type {
@@ -42,12 +42,11 @@ const ALLOWED_RESUME_TYPES = new Set([
 
 @Injectable()
 export class CandidateService {
-  private readonly logger = new Logger(CandidateService.name);
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly questionsService: QuestionsService,
     private readonly auditService: AuditService,
+    private readonly emailService: EmailService,
   ) {}
 
   // ==================== Candidate Profile ====================
@@ -210,9 +209,18 @@ export class CandidateService {
       return saved;
     });
 
-    this.logger.log(
-      `[DEV MAIL ADAPTER] Assessment invitation queued for ${email} (assessment=${assessmentId})`,
-    );
+    const org = await this.prisma.organization?.findUnique?.({
+      where: { id: organizationId },
+      select: { name: true },
+    });
+
+    await this.emailService.sendAssessmentInvitation({
+      to: email,
+      assessmentTitle: assessment.title,
+      organizationName: org?.name ?? 'SkillForge Organization',
+      expiresAtIso: expiresAt.toISOString(),
+      invitationId: invitation.id,
+    });
 
     return this.mapInvitation(invitation);
   }

@@ -98,4 +98,76 @@ describe('AuthController security', () => {
       NotImplementedException,
     );
   });
+
+  it('forces Secure=true when COOKIE_SAME_SITE=none even outside production', async () => {
+    const { controller, authService } = makeController({
+      NODE_ENV: 'development',
+      COOKIE_SAME_SITE: 'none',
+      COOKIE_SECURE: 'false',
+      COOKIE_DOMAIN: '  .skillforge.example  ',
+      API_PREFIX: 'api/v1',
+    });
+
+    authService.login.mockResolvedValue({
+      response: {
+        accessToken: 'acc',
+        expiresIn: '15m',
+        user: {} as never,
+      },
+      refreshToken: 'ref',
+      refreshMaxAgeMs: 60_000,
+    });
+
+    const cookieSpy = jest.fn();
+    const res = { cookie: cookieSpy, clearCookie: jest.fn() } as unknown as Response;
+    const req = { headers: {}, ip: '127.0.0.1' } as unknown as Request;
+
+    await controller.login({ email: 'a@example.com', password: 'pw' }, req, res);
+
+    expect(cookieSpy).toHaveBeenCalledWith(
+      REFRESH_COOKIE_NAME,
+      'ref',
+      expect.objectContaining({
+        httpOnly: true,
+        secure: true,
+        sameSite: 'none',
+        domain: '.skillforge.example',
+        path: '/api/v1/auth',
+      }),
+    );
+  });
+
+  it('supports COOKIE_SAME_SITE=strict and preserves httpOnly', async () => {
+    const { controller, authService } = makeController({
+      NODE_ENV: 'production',
+      COOKIE_SAME_SITE: 'strict',
+      API_PREFIX: 'api/v1',
+    });
+
+    authService.login.mockResolvedValue({
+      response: {
+        accessToken: 'acc',
+        expiresIn: '15m',
+        user: {} as never,
+      },
+      refreshToken: 'ref',
+      refreshMaxAgeMs: 60_000,
+    });
+
+    const cookieSpy = jest.fn();
+    const res = { cookie: cookieSpy, clearCookie: jest.fn() } as unknown as Response;
+    const req = { headers: {}, ip: '127.0.0.1' } as unknown as Request;
+
+    await controller.login({ email: 'a@example.com', password: 'pw' }, req, res);
+
+    expect(cookieSpy).toHaveBeenCalledWith(
+      REFRESH_COOKIE_NAME,
+      'ref',
+      expect.objectContaining({
+        httpOnly: true,
+        secure: true,
+        sameSite: 'strict',
+      }),
+    );
+  });
 });

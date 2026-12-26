@@ -1,0 +1,79 @@
+# ==============================================================================
+# SkillForge AI — Isolated Judge0 CE Deployment Blueprint (REFERENCE ONLY)
+# Do NOT run Judge0 on the same unrestricted container/process as the API.
+# Copy to a dedicated sandbox host/VPC, replace ALL placeholder passwords, and
+# keep ports bound strictly to a private internal network.
+# ==============================================================================
+
+services:
+  judge0-server:
+    image: judge0/judge0:1.13.1
+    restart: unless-stopped
+    privileged: true
+    volumes:
+      - ./judge0.conf:/judge0.conf:ro
+    env_file:
+      - ./judge0.env
+    networks:
+      - judge0-internal
+    # Expose ONLY on private network/VPC or behind mTLS/reverse-proxy with X-Auth-Token
+    ports:
+      - "127.0.0.1:2358:2358"
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2G
+    depends_on:
+      - judge0-db
+      - judge0-redis
+
+  judge0-workers:
+    image: judge0/judge0:1.13.1
+    command: ["./scripts/workers"]
+    restart: unless-stopped
+    privileged: true
+    volumes:
+      - ./judge0.conf:/judge0.conf:ro
+    env_file:
+      - ./judge0.env
+    networks:
+      - judge0-internal
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 4G
+    depends_on:
+      - judge0-db
+      - judge0-redis
+
+  judge0-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: judge0
+      POSTGRES_PASSWORD: REPLACE_WITH_STRONG_RANDOM_PASSWORD
+      POSTGRES_DB: judge0
+    volumes:
+      - judge0-pgdata:/var/lib/postgresql/data
+    networks:
+      - judge0-internal
+
+  judge0-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "REPLACE_WITH_STRONG_REDIS_PASSWORD"]
+    volumes:
+      - judge0-redis-data:/data
+    networks:
+      - judge0-internal
+
+networks:
+  judge0-internal:
+    driver: bridge
+    internal: true
+
+volumes:
+  judge0-pgdata:
+  judge0-redis-data:

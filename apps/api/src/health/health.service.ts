@@ -10,6 +10,30 @@ export class HealthService {
     private readonly prismaService: PrismaService,
   ) {}
 
+  getLiveness(): { status: 'ok'; service: string; uptimeSeconds: number; timestamp: string } {
+    return {
+      status: 'ok',
+      service: 'skillforge-api',
+      uptimeSeconds: Math.floor(process.uptime()),
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  async getReadiness(): Promise<{
+    ready: boolean;
+    database: { status: 'connected' | 'disconnected' | 'unconfigured'; latencyMs: number };
+    timestamp: string;
+  }> {
+    const start = Date.now();
+    const database = await this.prismaService.checkConnection();
+    const latencyMs = Date.now() - start;
+    return {
+      ready: database.status === 'connected',
+      database: { status: database.status, latencyMs },
+      timestamp: new Date().toISOString(),
+    };
+  }
+
   async getHealth(): Promise<HealthCheckResponse> {
     const database = await this.prismaService.checkConnection();
     const isHealthy = database.status === 'connected';

@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { UserRole } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -25,6 +26,7 @@ export class AiController {
     private readonly usageService: AiUsageService,
   ) {}
 
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Post('generate-questions')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Generate draft questions using configured AI provider (human review required)' })
@@ -36,6 +38,7 @@ export class AiController {
     return this.aiService.generateQuestions(organizationId, user.id, dto);
   }
 
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Post('generate-assessment')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Generate a draft assessment blueprint (never auto-publishes)' })
@@ -47,6 +50,7 @@ export class AiController {
     return this.aiService.generateAssessment(organizationId, user.id, dto);
   }
 
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Post('analyze-performance')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Analyze authorized completed evaluations for organization insights' })

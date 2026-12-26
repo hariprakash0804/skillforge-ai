@@ -13,6 +13,7 @@ import {
   UserRole,
 } from '@prisma/client';
 import type { AuditService } from '../audit/audit.service';
+import type { EmailService } from '../email/email.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import { QuestionsService } from '../questions/questions.service';
 import { CandidateService } from './candidate.service';
@@ -128,10 +129,14 @@ describe('CandidateService', () => {
       prismaMock as unknown as PrismaService,
       auditMock as unknown as AuditService,
     );
+    const emailMock = {
+      sendAssessmentInvitation: jest.fn().mockResolvedValue({ status: 'MOCK_DEV', provider: 'mock' }),
+    } as unknown as EmailService;
     service = new CandidateService(
       prismaMock as unknown as PrismaService,
       questionsService,
       auditMock as unknown as AuditService,
+      emailMock,
     );
   });
 

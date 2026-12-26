@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException } from '@nes
 import { ConfigService } from '@nestjs/config';
 import { OrganizationStatus, UserRole } from '@prisma/client';
 import type { AuditService } from '../audit/audit.service';
+import type { EmailService } from '../email/email.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import { InvitationsService } from './invitations.service';
 
@@ -19,6 +20,10 @@ describe('InvitationsService', () => {
     $transaction: jest.Mock;
   };
 
+  const emailMock = {
+    sendOrganizationInvitation: jest.fn().mockResolvedValue({ status: 'MOCK_DEV', provider: 'mock' }),
+  } as unknown as EmailService;
+
   const makeService = (nodeEnv: string) => {
     const config = {
       get: jest.fn((key: string) => (key === 'NODE_ENV' ? nodeEnv : undefined)),
@@ -27,6 +32,7 @@ describe('InvitationsService', () => {
       prismaMock as unknown as PrismaService,
       auditMock as unknown as AuditService,
       config,
+      emailMock,
     );
   };
 

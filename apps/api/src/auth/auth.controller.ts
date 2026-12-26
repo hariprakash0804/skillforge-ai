@@ -24,7 +24,7 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
-import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
 import type { CookieOptions, Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import type { AuthenticatedUser, SessionMetadata } from './auth.types';
@@ -48,7 +48,6 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard';
 export const REFRESH_COOKIE_NAME = 'sf_refresh_token';
 
 @ApiTags('Authentication')
-@UseGuards(ThrottlerGuard)
 @Controller('auth')
 export class AuthController {
   constructor(
@@ -264,14 +263,20 @@ export class AuthController {
   private buildCookieOptions(): CookieOptions {
     const nodeEnv = this.configService.get<string>('NODE_ENV') ?? 'development';
     const cookieSecureEnv = this.configService.get<string>('COOKIE_SECURE');
-    // Always enforce Secure cookies in production.
-    const secure = nodeEnv === 'production' ? true : cookieSecureEnv === 'true';
-    const domain = this.configService.get<string>('COOKIE_DOMAIN');
+    const sameSiteRaw = (this.configService.get<string>('COOKIE_SAME_SITE') ?? 'lax')
+      .trim()
+      .toLowerCase();
+    const sameSite: 'lax' | 'strict' | 'none' =
+      sameSiteRaw === 'strict' || sameSiteRaw === 'none' ? sameSiteRaw : 'lax';
+    // Always enforce Secure cookies in production or whenever SameSite=None (browser requirement).
+    const secure =
+      nodeEnv === 'production' || sameSite === 'none' ? true : cookieSecureEnv === 'true';
+    const domain = this.configService.get<string>('COOKIE_DOMAIN')?.trim();
 
     return {
       httpOnly: true,
       secure,
-      sameSite: 'lax',
+      sameSite,
       path: `/${this.configService.get<string>('API_PREFIX') ?? 'api/v1'}/auth`,
       ...(domain ? { domain } : {}),
     };

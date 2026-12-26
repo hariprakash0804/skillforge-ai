@@ -12,6 +12,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { UserRole } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -167,6 +168,7 @@ export class CandidateController {
     return this.candidateService.getAttemptQuestions(attemptId, user.id);
   }
 
+  @Throttle({ default: { limit: 180, ttl: 60_000 } })
   @Put('candidate/attempts/:attemptId/answers/:questionId')
   @ApiOperation({ summary: 'Autosave a candidate answer with optimistic version checking' })
   async saveAnswer(
@@ -178,6 +180,7 @@ export class CandidateController {
     return this.candidateService.saveAnswer(attemptId, questionId, dto, user.id);
   }
 
+  @Throttle({ default: { limit: 180, ttl: 60_000 } })
   @Post('candidate/attempts/:attemptId/flag/:questionId')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Toggle mark-for-review flag on a question' })

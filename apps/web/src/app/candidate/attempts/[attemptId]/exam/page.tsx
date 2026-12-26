@@ -41,7 +41,6 @@ export default function ExamPage() {
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, Record<string, unknown>>>({});
-  const [versions, setVersions] = useState<Record<string, number>>({});
   const [flags, setFlags] = useState<Record<string, boolean>>({});
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [remainingSeconds, setRemainingSeconds] = useState<number>(0);
@@ -49,6 +48,11 @@ export default function ExamPage() {
   const [submitting, setSubmitting] = useState(false);
   const initializedRef = useRef(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSaveRef = useRef<{ questionId: string; answer: Record<string, unknown> } | null>(
+    null,
+  );
+  const versionsRef = useRef<Record<string, number>>({});
+  const expiresAtRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!query.data || initializedRef.current) return;
@@ -60,6 +64,7 @@ export default function ExamPage() {
       return;
     }
 
+    expiresAtRef.current = Date.now() + attempt.remainingSeconds * 1000;
     setRemainingSeconds(attempt.remainingSeconds);
     const ansMap: Record<string, Record<string, unknown>> = {};
     const verMap: Record<string, number> = {};
@@ -69,38 +74,57 @@ export default function ExamPage() {
       verMap[a.questionId] = a.clientVersion;
       flagMap[a.questionId] = a.isFlagged;
     }
+    versionsRef.current = verMap;
     setAnswers(ansMap);
-    setVersions(verMap);
     setFlags(flagMap);
   }, [query.data, attemptId, router]);
 
-  // Display countdown (server remains authoritative on every API call)
+  const hasTimeRemaining = remainingSeconds > 0;
+
+  // Wall-clock anchored countdown prevents background-tab drift (server stays authoritative)
   useEffect(() => {
-    if (remainingSeconds <= 0) return;
+    if (!hasTimeRemaining || expiresAtRef.current === null) return;
     const id = setInterval(() => {
-      setRemainingSeconds((prev) => Math.max(0, prev - 1));
+      if (expiresAtRef.current === null) return;
+      const left = Math.max(0, Math.ceil((expiresAtRef.current - Date.now()) / 1000));
+      setRemainingSeconds(left);
     }, 1000);
     return () => clearInterval(id);
-  }, [remainingSeconds > 0]);
+  }, [hasTimeRemaining]);
+
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) {
+        clearTimeout(debounceRef.current);
+      }
+    };
+  }, []);
 
   const persistAnswer = useCallback(
     async (questionId: string, answer: Record<string, unknown>) => {
       setSaveState('saving');
       try {
-        const saved = await saveAttemptAnswer(attemptId, questionId, answer, versions[questionId]);
-        setVersions((prev) => ({ ...prev, [questionId]: saved.clientVersion }));
+        const saved = await saveAttemptAnswer(
+          attemptId,
+          questionId,
+          answer,
+          versionsRef.current[questionId],
+        );
+        versionsRef.current = { ...versionsRef.current, [questionId]: saved.clientVersion };
         setSaveState('saved');
       } catch {
         setSaveState('error');
       }
     },
-    [attemptId, versions],
+    [attemptId],
   );
 
   const updateAnswer = (questionId: string, nextAnswer: Record<string, unknown>) => {
     setAnswers((prev) => ({ ...prev, [questionId]: nextAnswer }));
+    pendingSaveRef.current = { questionId, answer: nextAnswer };
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
+      pendingSaveRef.current = null;
       void persistAnswer(questionId, nextAnswer);
     }, 500);
   };
@@ -117,6 +141,15 @@ export default function ExamPage() {
   const handleSubmit = async () => {
     setSubmitting(true);
     try {
+      if (debounceRef.current) {
+        clearTimeout(debounceRef.current);
+        debounceRef.current = null;
+      }
+      if (pendingSaveRef.current) {
+        const pending = pendingSaveRef.current;
+        pendingSaveRef.current = null;
+        await persistAnswer(pending.questionId, pending.answer);
+      }
       await submitAttempt(attemptId);
       router.push(`/candidate/attempts/${attemptId}/submitted`);
     } finally {

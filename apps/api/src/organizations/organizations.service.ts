@@ -268,6 +268,14 @@ export class OrganizationsService {
         throw new NotFoundException('Organization member not found');
       }
 
+      if (existing.userId === actorId && dto.status === MembershipStatus.REMOVED) {
+        throw new ForbiddenException('You cannot delete your own account.');
+      }
+
+      if (existing.userId === actorId && dto.status === MembershipStatus.SUSPENDED) {
+        throw new ForbiddenException('You cannot suspend your own account.');
+      }
+
       const nextRole = dto.role ?? existing.role;
       const nextStatus = dto.status ?? existing.status;
 

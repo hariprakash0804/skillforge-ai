@@ -7,6 +7,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { UserRole } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -36,6 +37,7 @@ export class AnalyticsController {
     );
   }
 
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @UseGuards(OrgMembershipGuard)
   @OrgRoles(UserRole.ORGANIZATION_ADMIN, UserRole.RECRUITER)
   @Get('organizations/:id/analytics/export/evaluations.csv')

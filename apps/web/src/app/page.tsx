@@ -394,7 +394,7 @@ export default function HomePage() {
                           <span className="text-[#38BDF8]">twoSum</span>(nums, target) {'{'}
                           <br />
                           &nbsp;&nbsp;<span className="text-slate-500">
-                            // Saved automatically to PostgreSQL with version check
+                            {'// Saved automatically to PostgreSQL with version check'}
                           </span>
                           <br />
                           {'}'}

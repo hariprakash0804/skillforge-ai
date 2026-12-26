@@ -313,28 +313,42 @@ html[data-theme='dark'] {
   .bg-emerald-50 {
     background-color: rgba(34, 197, 94, 0.12);
   }
+  .bg-emerald-100 {
+    background-color: rgba(34, 197, 94, 0.18);
+  }
+  .text-emerald-600,
   .text-emerald-700,
   .text-emerald-800 {
     color: #4ade80;
   }
-  .border-emerald-200 {
-    border-color: rgba(34, 197, 94, 0.28);
+  .border-emerald-200,
+  .border-emerald-300 {
+    border-color: rgba(34, 197, 94, 0.3);
   }
 
   .bg-amber-50 {
     background-color: rgba(245, 158, 11, 0.12);
   }
+  .bg-amber-100 {
+    background-color: rgba(245, 158, 11, 0.18);
+  }
+  .text-amber-600,
   .text-amber-700,
   .text-amber-800 {
     color: #fbbf24;
   }
-  .border-amber-200 {
-    border-color: rgba(245, 158, 11, 0.28);
+  .border-amber-200,
+  .border-amber-300 {
+    border-color: rgba(245, 158, 11, 0.32);
   }
 
   .bg-red-50 {
     background-color: rgba(239, 68, 68, 0.12);
   }
+  .bg-red-100 {
+    background-color: rgba(239, 68, 68, 0.18);
+  }
+  .text-red-500,
   .text-red-600,
   .text-red-700,
   .text-red-800 {
@@ -351,6 +365,10 @@ html[data-theme='dark'] {
   .bg-blue-50 {
     background-color: rgba(56, 189, 248, 0.12);
   }
+  .bg-blue-100 {
+    background-color: rgba(56, 189, 248, 0.18);
+  }
+  .text-blue-600,
   .text-blue-700,
   .text-blue-800 {
     color: #38bdf8;
@@ -362,6 +380,7 @@ html[data-theme='dark'] {
   .bg-indigo-50 {
     background-color: rgba(124, 92, 255, 0.14);
   }
+  .text-indigo-600,
   .text-indigo-700,
   .text-indigo-800 {
     color: #a78bfa;
@@ -373,12 +392,29 @@ html[data-theme='dark'] {
   .bg-purple-50 {
     background-color: rgba(168, 85, 247, 0.14);
   }
+  .bg-purple-100 {
+    background-color: rgba(168, 85, 247, 0.2);
+  }
+  .text-purple-600,
   .text-purple-700,
   .text-purple-800 {
     color: #c084fc;
   }
   .border-purple-200 {
     border-color: rgba(168, 85, 247, 0.3);
+  }
+
+  .hover\:bg-slate-200:hover {
+    background-color: #243249;
+  }
+
+  .disabled\:bg-slate-50:disabled,
+  .disabled\:bg-slate-200:disabled {
+    background-color: rgba(148, 163, 184, 0.12);
+  }
+
+  .bg-slate-900\/40 {
+    background-color: rgba(0, 0, 0, 0.65);
   }
 
   .bg-sky-50 {

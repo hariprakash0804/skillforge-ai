@@ -9,6 +9,7 @@ import {
   Evaluation,
   EvaluationJobStatus,
   EvaluationStatus,
+  MembershipStatus,
   Prisma,
   QuestionEvaluation,
   UserRole,
@@ -80,6 +81,7 @@ export class EvaluationService {
       });
       if (
         !membership ||
+        membership.status !== MembershipStatus.ACTIVE ||
         (membership.role !== UserRole.ORGANIZATION_ADMIN && membership.role !== UserRole.RECRUITER)
       ) {
         throw new ForbiddenException('You do not have permission to evaluate this attempt');
@@ -432,6 +434,7 @@ export class EvaluationService {
     });
     if (
       !membership ||
+      membership.status !== MembershipStatus.ACTIVE ||
       (membership.role !== UserRole.ORGANIZATION_ADMIN && membership.role !== UserRole.RECRUITER)
     ) {
       throw new ForbiddenException('You do not have access to this evaluation');
@@ -454,6 +457,35 @@ export class EvaluationService {
       },
       questionEvaluations: { orderBy: { createdAt: 'asc' as const } },
     };
+  }
+
+  private sanitizeExecutionDetails(
+    details: Record<string, unknown> | null,
+    includeOrgDetails: boolean,
+  ): Record<string, unknown> | null {
+    if (!details) return null;
+    if (includeOrgDetails) return details;
+
+    // Defense-in-depth: strip any sensitive or internal execution fields for candidates
+    const blockedKeys = new Set([
+      'input',
+      'expectedOutput',
+      'expected_output',
+      'stdin',
+      'stdout',
+      'stderr',
+      'compile_output',
+      'token',
+      'apiKey',
+      'authToken',
+    ]);
+    const sanitized: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(details)) {
+      if (!blockedKeys.has(key)) {
+        sanitized[key] = value;
+      }
+    }
+    return sanitized;
   }
 
   private mapEvaluation(
@@ -491,7 +523,10 @@ export class EvaluationService {
         feedback: q.feedback,
         isAiGenerated: q.isAiGenerated,
         needsHumanReview: q.needsHumanReview,
-        executionDetails: (q.executionDetails as Record<string, unknown> | null) ?? null,
+        executionDetails: this.sanitizeExecutionDetails(
+          (q.executionDetails as Record<string, unknown> | null) ?? null,
+          includeOrgDetails,
+        ),
         overriddenAt: q.overriddenAt?.toISOString() ?? null,
       })),
       createdAt: evaluation.createdAt.toISOString(),

@@ -3,7 +3,6 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
-  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -20,17 +19,17 @@ import type {
 import { createHash, randomBytes } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
+import { EmailService } from '../email/email.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateInvitationDto } from './dto/membership-invitation.dto';
 
 @Injectable()
 export class InvitationsService {
-  private readonly logger = new Logger(InvitationsService.name);
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
     private readonly configService: ConfigService,
+    private readonly emailService: EmailService,
   ) {}
 
   async createInvitation(
@@ -104,12 +103,19 @@ export class InvitationsService {
     const nodeEnv = this.configService.get<string>('NODE_ENV') ?? 'development';
     const isProduction = nodeEnv === 'production';
 
-    if (!isProduction) {
-      // Development mail adapter notice — never logs the raw token value in logs
-      this.logger.log(
-        `[DEV MAIL ADAPTER] Invitation created for ${email} in org=${organizationId} (email delivery not configured; token returned in non-production response only)`,
-      );
-    }
+    const org = await this.prisma.organization?.findUnique?.({
+      where: { id: organizationId },
+      select: { name: true },
+    });
+
+    await this.emailService.sendOrganizationInvitation({
+      to: email,
+      organizationName: org?.name ?? 'SkillForge Organization',
+      role: dto.role,
+      token: rawToken,
+      expiresAtIso: expiresAt.toISOString(),
+      invitationId: invitation.id,
+    });
 
     return {
       ...this.mapInvitation(invitation),

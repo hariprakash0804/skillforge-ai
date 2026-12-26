@@ -9,6 +9,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { OrganizationStatus, UserRole, UserStatus } from '@prisma/client';
 import { IsEnum } from 'class-validator';
 import type { AuthenticatedUser } from '../auth/auth.types';
@@ -100,6 +101,7 @@ export class AdminController {
     return this.adminService.updateUserStatus(userId, dto.status, user.id);
   }
 
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Get('export/organizations.csv')
   @Header('Content-Type', 'text/csv; charset=utf-8')
   @Header('Content-Disposition', 'attachment; filename="organizations-report.csv"')

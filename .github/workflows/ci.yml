@@ -15,6 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       DATABASE_URL: postgresql://ci:ci@localhost:5432/skillforge_ci?schema=public
+      DIRECT_URL: postgresql://ci:ci@localhost:5432/skillforge_ci?schema=public
 
     steps:
       - name: Checkout repository
@@ -39,11 +40,23 @@ jobs:
           npm run prisma:validate
           npm run prisma:generate
 
-      - name: TypeScript strict lint
-        run: npm run lint
+      - name: API TypeScript strict check
+        run: npm run lint --workspace=@skillforge/api
+
+      - name: Web TypeScript strict check
+        run: npm run typecheck --workspace=@skillforge/web
+
+      - name: Web test TypeScript check
+        run: npm run typecheck:test --workspace=@skillforge/web
+
+      - name: Web ESLint check
+        run: npm run lint:eslint --workspace=@skillforge/web
 
       - name: Run backend tests
-        run: npm run test
+        run: npm run test --workspace=@skillforge/api
+
+      - name: Run frontend tests (Vitest)
+        run: npm run test --workspace=@skillforge/web
 
       - name: Build API
         run: npm run build:api
