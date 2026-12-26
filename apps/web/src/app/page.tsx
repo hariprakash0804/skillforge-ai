@@ -24,7 +24,6 @@ import {
 import Link from 'next/link';
 import { useState } from 'react';
 import { MarketingShell } from '@/components/marketing/marketing-shell';
-import { SystemStatusCard } from '@/components/shared/system-status-card';
 import { Badge } from '@/components/ui/badge';
 import { SF_EASE } from '@/components/ui/motion';
 
@@ -736,18 +735,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 9. Live System Status */}
-      <section id="status" className="mx-auto max-w-4xl px-5 pb-16 sm:px-6 lg:px-8">
-        <div className="mb-5 text-center">
-          <p className="text-xs font-semibold uppercase tracking-widest text-sf-subtle">
-            Live Environment Check
-          </p>
-          <h2 className="mt-1.5 text-xl font-bold text-sf-text">Backend Service Connectivity</h2>
-        </div>
-        <SystemStatusCard />
-      </section>
-
-      {/* 10. Closing CTA Banner */}
+      {/* 9. Closing CTA Banner */}
       <section className="mx-auto max-w-7xl px-5 pb-20 sm:px-6 lg:px-8">
         <div className="sf-glass relative overflow-hidden rounded-3xl border border-[#7C5CFF]/30 px-6 py-14 text-center shadow-sf-elevated sm:px-12">
           <div
