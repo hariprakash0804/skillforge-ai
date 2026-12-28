@@ -1,9 +1,15 @@
-import { ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { MembershipStatus, OrganizationStatus, UserRole, UserStatus } from '@prisma/client';
 import { Algorithm, hash as argon2Hash } from '@node-rs/argon2';
 import type { AuditService } from '../audit/audit.service';
+import type { EmailService } from '../email/email.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from './auth.service';
 
@@ -14,10 +20,15 @@ describe('AuthService', () => {
   let service: AuthService;
   let jwtService: JwtService;
   let auditMock: { record: jest.Mock };
+  let emailMock: {
+    sendPasswordReset: jest.Mock;
+    sendEmailVerification: jest.Mock;
+  };
   let prismaMock: {
     user: {
       findUnique: jest.Mock;
       create: jest.Mock;
+      update: jest.Mock;
     };
     organization: {
       findUnique: jest.Mock;
@@ -31,6 +42,16 @@ describe('AuthService', () => {
       create: jest.Mock;
       findUnique: jest.Mock;
       update: jest.Mock;
+      updateMany: jest.Mock;
+    };
+    passwordResetToken: {
+      create: jest.Mock;
+      findUnique: jest.Mock;
+      updateMany: jest.Mock;
+    };
+    emailVerificationToken: {
+      create: jest.Mock;
+      findUnique: jest.Mock;
       updateMany: jest.Mock;
     };
     $transaction: jest.Mock;
@@ -65,6 +86,7 @@ describe('AuthService', () => {
       user: {
         findUnique: jest.fn(),
         create: jest.fn(),
+        update: jest.fn(),
       },
       organization: {
         findUnique: jest.fn(),
@@ -80,10 +102,24 @@ describe('AuthService', () => {
         update: jest.fn(),
         updateMany: jest.fn(),
       },
+      passwordResetToken: {
+        create: jest.fn().mockResolvedValue({ id: 'pr-1' }),
+        findUnique: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      emailVerificationToken: {
+        create: jest.fn().mockResolvedValue({ id: 'ev-1' }),
+        findUnique: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(prismaMock)),
     };
 
     auditMock = { record: jest.fn().mockResolvedValue(undefined) };
+    emailMock = {
+      sendPasswordReset: jest.fn().mockResolvedValue({ status: 'MOCK_DEV', provider: 'mock' }),
+      sendEmailVerification: jest.fn().mockResolvedValue({ status: 'MOCK_DEV', provider: 'mock' }),
+    };
 
     const configMock = {
       get: jest.fn((key: string) => {
@@ -103,6 +139,7 @@ describe('AuthService', () => {
       jwtService,
       configMock,
       auditMock as unknown as AuditService,
+      emailMock as unknown as EmailService,
     );
   });
 
@@ -387,5 +424,118 @@ describe('AuthService', () => {
     });
     expect(ok.response.organizationId).toBe('org-1');
     expect(ok.response.accessToken).toBeTruthy();
+  });
+
+  it('returns identical anti-enumeration message on password reset request and stores only token hash', async () => {
+    prismaMock.user.findUnique.mockResolvedValueOnce(null);
+    const unknownRes = await service.requestPasswordReset('nobody@example.com');
+    expect(emailMock.sendPasswordReset).not.toHaveBeenCalled();
+
+    prismaMock.user.findUnique.mockResolvedValueOnce(baseUser);
+    const knownRes = await service.requestPasswordReset('Priya@Example.com');
+
+    expect(knownRes).toEqual(unknownRes);
+    expect(emailMock.sendPasswordReset).toHaveBeenCalledTimes(1);
+    const sentToken = emailMock.sendPasswordReset.mock.calls[0][0].token as string;
+    const storedHash = prismaMock.passwordResetToken.create.mock.calls[0][0].data.tokenHash as string;
+    expect(storedHash).not.toBe(sentToken);
+    expect(storedHash).toMatch(/^[a-f0-9]{64}$/);
+    const auditMetadata = JSON.stringify(auditMock.record.mock.calls[0][0].metadata ?? {});
+    expect(auditMetadata).not.toContain(sentToken);
+  });
+
+  it('resets password atomically with single-use token and revokes all refresh sessions', async () => {
+    prismaMock.passwordResetToken.findUnique.mockResolvedValue({
+      id: 'pr-1',
+      userId: baseUser.id,
+      usedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+      user: baseUser,
+    });
+    prismaMock.passwordResetToken.updateMany.mockResolvedValueOnce({ count: 1 });
+    prismaMock.user.update.mockResolvedValue({ ...baseUser });
+    prismaMock.refreshToken.updateMany.mockResolvedValue({ count: 2 });
+
+    await service.resetPassword('r'.repeat(32), 'NewStrongP@ss1');
+
+    const updateUserArg = prismaMock.user.update.mock.calls[0][0].data;
+    expect(updateUserArg.passwordHash).toMatch(/^\$argon2id\$/);
+    expect(prismaMock.refreshToken.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: baseUser.id, revokedAt: null },
+      }),
+    );
+    expect(auditMock.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'PASSWORD_RESET_COMPLETED' }),
+      prismaMock,
+    );
+  });
+
+  it('rejects expired, already-used, or concurrently replayed password reset tokens', async () => {
+    prismaMock.passwordResetToken.findUnique.mockResolvedValueOnce({
+      id: 'pr-exp',
+      userId: baseUser.id,
+      usedAt: null,
+      expiresAt: new Date(Date.now() - 10_000),
+      user: baseUser,
+    });
+    await expect(service.resetPassword('e'.repeat(32), 'NewStrongP@ss1')).rejects.toThrow(
+      BadRequestException,
+    );
+
+    prismaMock.passwordResetToken.findUnique.mockResolvedValueOnce({
+      id: 'pr-race',
+      userId: baseUser.id,
+      usedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+      user: baseUser,
+    });
+    prismaMock.passwordResetToken.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(service.resetPassword('c'.repeat(32), 'NewStrongP@ss1')).rejects.toThrow(
+      BadRequestException,
+    );
+  });
+
+  it('verifies email with single-use token and prevents duplicate reuse', async () => {
+    prismaMock.emailVerificationToken.findUnique.mockResolvedValueOnce({
+      id: 'ev-1',
+      userId: baseUser.id,
+      usedAt: null,
+      expiresAt: new Date(Date.now() + 60_000),
+      user: baseUser,
+    });
+    prismaMock.emailVerificationToken.updateMany.mockResolvedValueOnce({ count: 1 });
+    prismaMock.user.update.mockResolvedValueOnce({ ...baseUser, isVerified: true });
+
+    const ok = await service.verifyEmail('v'.repeat(32));
+    expect(ok.message).toMatch(/verified/i);
+    expect(prismaMock.user.update).toHaveBeenCalledWith({
+      where: { id: baseUser.id },
+      data: { isVerified: true },
+    });
+
+    prismaMock.emailVerificationToken.findUnique.mockResolvedValueOnce({
+      id: 'ev-1',
+      userId: baseUser.id,
+      usedAt: new Date(),
+      expiresAt: new Date(Date.now() + 60_000),
+      user: { ...baseUser, isVerified: true },
+    });
+    await expect(service.verifyEmail('v'.repeat(32))).rejects.toThrow(BadRequestException);
+  });
+
+  it('returns anti-enumeration message on resendEmailVerification and skips verified users', async () => {
+    prismaMock.user.findUnique.mockResolvedValueOnce({ ...baseUser, isVerified: true });
+    const res1 = await service.resendEmailVerification('priya@example.com');
+    expect(emailMock.sendEmailVerification).not.toHaveBeenCalled();
+
+    prismaMock.user.findUnique.mockResolvedValueOnce(null);
+    const res2 = await service.resendEmailVerification('missing@example.com');
+    expect(res1).toEqual(res2);
+
+    prismaMock.user.findUnique.mockResolvedValueOnce(baseUser);
+    await service.resendEmailVerification('priya@example.com');
+    expect(emailMock.sendEmailVerification).toHaveBeenCalledTimes(1);
+    expect(emailMock.sendEmailVerification.mock.calls[0][0].tokenId).toBe('ev-1');
   });
 });

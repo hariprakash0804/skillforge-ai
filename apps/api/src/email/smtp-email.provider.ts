@@ -52,12 +52,17 @@ export class SmtpEmailProvider implements EmailProvider {
         ...(!accepted ? { error: 'SMTP server did not accept the recipient address' } : {}),
       };
     } catch (error) {
-      const msg = error instanceof Error ? error.message : 'SMTP delivery failed';
-      this.logger.error(`SMTP send failed for template=${message.template}: ${msg}`);
+      const raw = error instanceof Error ? error.message : 'SMTP delivery failed';
+      // Strip potential credentials/tokens from provider error strings before logging
+      const sanitized = raw
+        .replace(/([A-Za-z0-9_-]{24,})/g, '[REDACTED]')
+        .replace(/[\r\n]+/g, ' ')
+        .slice(0, 240);
+      this.logger.error(`SMTP send failed for template=${message.template}: ${sanitized}`);
       return {
         status: 'FAILED',
         provider: 'smtp',
-        error: msg,
+        error: sanitized,
       };
     }
   }

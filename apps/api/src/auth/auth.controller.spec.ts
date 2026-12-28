@@ -1,4 +1,4 @@
-import { ForbiddenException, NotImplementedException } from '@nestjs/common';
+import { ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
 import { AuthController, REFRESH_COOKIE_NAME } from './auth.controller';
@@ -10,6 +10,10 @@ describe('AuthController security', () => {
       refresh: jest.fn(),
       logout: jest.fn(),
       login: jest.fn(),
+      requestPasswordReset: jest.fn(),
+      resetPassword: jest.fn(),
+      verifyEmail: jest.fn(),
+      resendEmailVerification: jest.fn(),
     } as unknown as jest.Mocked<AuthService>;
 
     const configService = {
@@ -91,12 +95,43 @@ describe('AuthController security', () => {
     expect(result).toEqual({ message: 'Logged out successfully' });
   });
 
-  it('returns 501 NotImplemented on forgot-password instead of claiming email delivery', async () => {
-    const { controller } = makeController({ NODE_ENV: 'development' });
+  it('delegates forgot-password, reset-password, verify-email, and resend-verification safely', async () => {
+    const { controller, authService } = makeController({
+      NODE_ENV: 'production',
+      CORS_ORIGIN: 'https://app.skillforge.example',
+    });
 
-    await expect(controller.forgotPassword({ email: 'user@example.com' })).rejects.toThrow(
-      NotImplementedException,
-    );
+    authService.requestPasswordReset.mockResolvedValue({
+      message: 'If an account with that email exists, a password reset link has been sent.',
+    });
+    authService.resetPassword.mockResolvedValue({
+      message: 'Password has been reset successfully. Please sign in with your new password.',
+    });
+    authService.verifyEmail.mockResolvedValue({
+      message: 'Email address verified successfully.',
+    });
+    authService.resendEmailVerification.mockResolvedValue({
+      message: 'If an unverified account with that email exists, a verification link has been sent.',
+    });
+
+    const clearCookieSpy = jest.fn();
+    const res = { cookie: jest.fn(), clearCookie: clearCookieSpy } as unknown as Response;
+
+    await expect(controller.forgotPassword({ email: 'user@example.com' })).resolves.toEqual({
+      message: 'If an account with that email exists, a password reset link has been sent.',
+    });
+    await expect(
+      controller.resetPassword({ token: 't'.repeat(32), newPassword: 'NewStrongP@ss1' }, res),
+    ).resolves.toEqual({
+      message: 'Password has been reset successfully. Please sign in with your new password.',
+    });
+    expect(clearCookieSpy).toHaveBeenCalledTimes(1);
+    await expect(controller.verifyEmail({ token: 'v'.repeat(32) })).resolves.toEqual({
+      message: 'Email address verified successfully.',
+    });
+    await expect(controller.resendVerification({ email: 'user@example.com' })).resolves.toEqual({
+      message: 'If an unverified account with that email exists, a verification link has been sent.',
+    });
   });
 
   it('forces Secure=true when COOKIE_SAME_SITE=none even outside production', async () => {

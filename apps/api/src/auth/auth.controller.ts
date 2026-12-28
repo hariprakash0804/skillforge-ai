@@ -5,7 +5,6 @@ import {
   Get,
   HttpCode,
   HttpStatus,
-  NotImplementedException,
   Post,
   Req,
   Res,
@@ -18,7 +17,6 @@ import {
   ApiCookieAuth,
   ApiCreatedResponse,
   ApiForbiddenResponse,
-  ApiNotImplementedResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -30,6 +28,11 @@ import { AuthService } from './auth.service';
 import type { AuthenticatedUser, SessionMetadata } from './auth.types';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { Public } from './decorators/public.decorator';
+import {
+  ResendVerificationDto,
+  ResetPasswordDto,
+  VerifyEmailDto,
+} from './dto/auth-action.dto';
 import {
   AuthResponseDto,
   MessageResponseDto,
@@ -197,17 +200,52 @@ export class AuthController {
   @Public()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @Post('forgot-password')
-  @HttpCode(HttpStatus.NOT_IMPLEMENTED)
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Password reset placeholder (not yet configured for email delivery)',
+    summary: 'Request a single-use password reset link (anti-enumeration response)',
   })
-  @ApiNotImplementedResponse({
-    description: 'Password reset email delivery and token verification are not yet configured',
+  @ApiOkResponse({ type: MessageResponseDto })
+  async forgotPassword(@Body() dto: ForgotPasswordDto): Promise<MessageResponseDto> {
+    return this.authService.requestPasswordReset(dto.email);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('reset-password')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Reset password using a valid single-use reset token and revoke existing sessions',
   })
-  async forgotPassword(@Body() _dto: ForgotPasswordDto): Promise<never> {
-    throw new NotImplementedException(
-      'Password reset email delivery is not configured in this environment. Please contact your administrator.',
-    );
+  @ApiOkResponse({ type: MessageResponseDto })
+  async resetPassword(
+    @Body() dto: ResetPasswordDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<MessageResponseDto> {
+    const result = await this.authService.resetPassword(dto.token, dto.newPassword);
+    this.clearRefreshCookie(res);
+    return result;
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('verify-email')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Verify an email address using a single-use verification token' })
+  @ApiOkResponse({ type: MessageResponseDto })
+  async verifyEmail(@Body() dto: VerifyEmailDto): Promise<MessageResponseDto> {
+    return this.authService.verifyEmail(dto.token);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('resend-verification')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Resend email verification link (anti-enumeration response)',
+  })
+  @ApiOkResponse({ type: MessageResponseDto })
+  async resendVerification(@Body() dto: ResendVerificationDto): Promise<MessageResponseDto> {
+    return this.authService.resendEmailVerification(dto.email);
   }
 
   private getAllowedOrigins(): string[] {

@@ -175,6 +175,7 @@ export class EmailService {
     token: string;
     expiresInHours: number;
     userId: string;
+    tokenId?: string;
   }): Promise<EmailSendResult> {
     const verifyUrl = this.buildSafeAppUrl('/login', { verifyToken: params.token });
     const rendered = emailVerificationTemplate({
@@ -184,7 +185,7 @@ export class EmailService {
     return this.sendEmail({
       to: params.to,
       ...rendered,
-      idempotencyKey: `verify-email:${params.userId}`,
+      idempotencyKey: `verify-email:${params.tokenId ?? params.userId}`,
     });
   }
 

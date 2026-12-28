@@ -23,8 +23,9 @@ import type {
   OrganizationLoginResponse,
 } from '@skillforge/shared-types';
 import { Algorithm, hash as argon2Hash, verify as argon2Verify } from '@node-rs/argon2';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
+import { EmailService } from '../email/email.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type {
   AccessTokenPayload,
@@ -43,6 +44,8 @@ export interface AuthResult<T = AuthTokenResponse> {
 
 const DEFAULT_ACCESS_EXPIRES_IN = '15m';
 const DEFAULT_REFRESH_EXPIRES_IN = '7d';
+const PASSWORD_RESET_TTL_MINUTES = 30;
+const EMAIL_VERIFICATION_TTL_HOURS = 24;
 
 @Injectable()
 export class AuthService {
@@ -54,6 +57,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly auditService: AuditService,
+    private readonly emailService: EmailService,
   ) {}
 
   async register(dto: RegisterDto, meta: SessionMetadata = {}): Promise<AuthResult> {
@@ -79,7 +83,9 @@ export class AuthService {
       },
     });
 
-    return this.createSession(user, meta);
+    const session = await this.createSession(user, meta);
+    await this.issueEmailVerification(user).catch(() => undefined);
+    return session;
   }
 
   async login(dto: LoginDto, meta: SessionMetadata = {}): Promise<AuthResult> {
@@ -97,7 +103,9 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    return this.createSession(user, meta);
+    const session = await this.createSession(user, meta);
+    await this.issueEmailVerification(user).catch(() => undefined);
+    return session;
   }
 
   async registerOrganization(
@@ -185,6 +193,8 @@ export class AuthService {
 
       return { user, organization, ...issued };
     });
+
+    await this.issueEmailVerification(result.user).catch(() => undefined);
 
     return {
       response: {
@@ -382,6 +392,237 @@ export class AuthService {
       throw new UnauthorizedException('Account not found or inactive');
     }
     return this.mapUser(user);
+  }
+
+  async requestPasswordReset(emailInput: string): Promise<{ message: string }> {
+    const genericMessage =
+      'If an account with that email exists, a password reset link has been sent.';
+    const email = emailInput.trim().toLowerCase();
+    const user = await this.prisma.user.findUnique({ where: { email } });
+
+    if (!user || user.deletedAt || !user.isActive || user.status !== UserStatus.ACTIVE) {
+      return { message: genericMessage };
+    }
+
+    const rawToken = randomBytes(32).toString('base64url');
+    const tokenHash = this.hashToken(rawToken);
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + PASSWORD_RESET_TTL_MINUTES * 60 * 1000);
+
+    const tokenRecord = await this.prisma.$transaction(async (tx) => {
+      await tx.passwordResetToken.updateMany({
+        where: { userId: user.id, usedAt: null },
+        data: { usedAt: now },
+      });
+
+      const created = await tx.passwordResetToken.create({
+        data: {
+          userId: user.id,
+          tokenHash,
+          expiresAt,
+        },
+      });
+
+      await this.auditService.record(
+        {
+          actorId: user.id,
+          action: 'PASSWORD_RESET_REQUESTED',
+          entityType: 'PasswordResetToken',
+          entityId: created.id,
+          metadata: { expiresAt: expiresAt.toISOString() },
+        },
+        tx,
+      );
+
+      return created;
+    });
+
+    await this.emailService.sendPasswordReset({
+      to: user.email,
+      token: rawToken,
+      expiresInMinutes: PASSWORD_RESET_TTL_MINUTES,
+      requestId: tokenRecord.id,
+    });
+
+    return { message: genericMessage };
+  }
+
+  async resetPassword(token: string, newPassword: string): Promise<{ message: string }> {
+    const tokenHash = this.hashToken(token.trim());
+    const now = new Date();
+
+    const existing = await this.prisma.passwordResetToken.findUnique({
+      where: { tokenHash },
+      include: { user: true },
+    });
+
+    if (
+      !existing ||
+      existing.usedAt !== null ||
+      existing.expiresAt <= now ||
+      !existing.user ||
+      existing.user.deletedAt ||
+      !existing.user.isActive ||
+      existing.user.status !== UserStatus.ACTIVE
+    ) {
+      throw new BadRequestException('Invalid or expired password reset token');
+    }
+
+    const newPasswordHash = await this.hashPassword(newPassword);
+
+    await this.prisma.$transaction(async (tx) => {
+      // Atomic single-use claim prevents concurrent token replay
+      const claimed = await tx.passwordResetToken.updateMany({
+        where: {
+          id: existing.id,
+          usedAt: null,
+          expiresAt: { gt: now },
+        },
+        data: { usedAt: now },
+      });
+      if (claimed.count !== 1) {
+        throw new BadRequestException('Invalid or expired password reset token');
+      }
+
+      await tx.user.update({
+        where: { id: existing.userId },
+        data: { passwordHash: newPasswordHash },
+      });
+
+      // Revoke all active refresh token sessions immediately after password reset
+      await tx.refreshToken.updateMany({
+        where: { userId: existing.userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+
+      await this.auditService.record(
+        {
+          actorId: existing.userId,
+          action: 'PASSWORD_RESET_COMPLETED',
+          entityType: 'User',
+          entityId: existing.userId,
+        },
+        tx,
+      );
+    });
+
+    return { message: 'Password has been reset successfully. Please sign in with your new password.' };
+  }
+
+  async resendEmailVerification(emailInput: string): Promise<{ message: string }> {
+    const genericMessage =
+      'If an unverified account with that email exists, a verification link has been sent.';
+    const email = emailInput.trim().toLowerCase();
+    const user = await this.prisma.user.findUnique({ where: { email } });
+
+    if (
+      !user ||
+      user.deletedAt ||
+      !user.isActive ||
+      user.status !== UserStatus.ACTIVE ||
+      user.isVerified
+    ) {
+      return { message: genericMessage };
+    }
+
+    await this.issueEmailVerification(user);
+    return { message: genericMessage };
+  }
+
+  async verifyEmail(token: string): Promise<{ message: string }> {
+    const tokenHash = this.hashToken(token.trim());
+    const now = new Date();
+
+    const existing = await this.prisma.emailVerificationToken.findUnique({
+      where: { tokenHash },
+      include: { user: true },
+    });
+
+    if (
+      !existing ||
+      existing.usedAt !== null ||
+      existing.expiresAt <= now ||
+      !existing.user ||
+      existing.user.deletedAt
+    ) {
+      throw new BadRequestException('Invalid or expired email verification token');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.emailVerificationToken.updateMany({
+        where: {
+          id: existing.id,
+          usedAt: null,
+          expiresAt: { gt: now },
+        },
+        data: { usedAt: now },
+      });
+      if (claimed.count !== 1) {
+        throw new BadRequestException('Invalid or expired email verification token');
+      }
+
+      await tx.user.update({
+        where: { id: existing.userId },
+        data: { isVerified: true },
+      });
+
+      await this.auditService.record(
+        {
+          actorId: existing.userId,
+          action: 'EMAIL_VERIFIED',
+          entityType: 'User',
+          entityId: existing.userId,
+        },
+        tx,
+      );
+    });
+
+    return { message: 'Email address verified successfully.' };
+  }
+
+  private async issueEmailVerification(user: Pick<User, 'id' | 'email' | 'isVerified'>): Promise<void> {
+    if (user.isVerified) return;
+
+    const rawToken = randomBytes(32).toString('base64url');
+    const tokenHash = this.hashToken(rawToken);
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + EMAIL_VERIFICATION_TTL_HOURS * 60 * 60 * 1000);
+
+    const tokenRecord = await this.prisma.$transaction(async (tx) => {
+      await tx.emailVerificationToken.updateMany({
+        where: { userId: user.id, usedAt: null },
+        data: { usedAt: now },
+      });
+
+      const created = await tx.emailVerificationToken.create({
+        data: {
+          userId: user.id,
+          tokenHash,
+          expiresAt,
+        },
+      });
+
+      await this.auditService.record(
+        {
+          actorId: user.id,
+          action: 'EMAIL_VERIFICATION_REQUESTED',
+          entityType: 'EmailVerificationToken',
+          entityId: created.id,
+          metadata: { expiresAt: expiresAt.toISOString() },
+        },
+        tx,
+      );
+
+      return created;
+    });
+
+    await this.emailService.sendEmailVerification({
+      to: user.email,
+      token: rawToken,
+      expiresInHours: EMAIL_VERIFICATION_TTL_HOURS,
+      userId: user.id,
+      tokenId: tokenRecord.id,
+    });
   }
 
   private async createSession(user: User, meta: SessionMetadata): Promise<AuthResult> {
