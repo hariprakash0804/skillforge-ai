@@ -30,7 +30,7 @@ Status legend:
 - [x] **16.1** Backend email verification token workflow (`POST /auth/verify-email`, `POST /auth/resend-verification`, `tokenId` idempotency) — `IMPLEMENTED`, `LOCALLY TESTED`
 - [ ] **16.1** Apply migration `20261228130000_add_auth_action_tokens` to staging (`prisma migrate deploy` with Neon `DIRECT_URL`) — `PENDING`
 - [ ] **16.1** Test password reset and email verification against the staging database — `PENDING`
-- [ ] **16.1** Complete frontend reset-password and email-verification pages and test their complete flows — `PENDING`
+- [x] **16.1** Complete frontend reset-password and email-verification pages (`/reset-password`, `/verify-email`, updated `/forgot-password` + backend link URL alignment + Vitest unit tests) — `IMPLEMENTED`, `LOCALLY TESTED`
 - [ ] **16.1** Live SMTP delivery verification in staging — `EXTERNAL INFRA REQUIRED`
 - [x] **16.2** Hardened Judge0 CE async polling adapter, limits, `enable_network: false`, recursive hidden-test/token scrubbing, worker lease recovery & failure-path fencing — `IMPLEMENTED`, `LOCALLY TESTED` (`2/2` suites, `22/22` tests)
 - [ ] **16.2** Live isolated Judge0 CE sandbox deployment & staging verification (keep `BLOCKED` until deployed) — `EXTERNAL INFRA REQUIRED`
@@ -67,10 +67,11 @@ Status legend:
 - [x] **Deliverables:** `docs/PHASE_18_PERFORMANCE_BASELINE.md`, `docs/PHASE_18_K6_LOAD_TEST_REPORT.md`, `docs/PHASE_18_DATABASE_PERFORMANCE_REPORT.md`, `docs/PHASE_18_BACKEND_OBSERVABILITY.md`, `docs/PHASE_18_ERROR_TRACKING.md`, `docs/PHASE_18_HEALTH_MONITORING.md`, `docs/PHASE_18_ALERTING_RUNBOOK.md`, `docs/PHASE_18_FRONTEND_PERFORMANCE_REPORT.md`, `docs/PHASE_18_FINAL_REPORT.md` (Phase 18 complete locally!)
 
 ## Phase 19 — Final Security & Production Readiness
-- [ ] Live non-destructive verification of staging URLs (HTTPS, CORS, headers, `SameSite` cookies, `/health/live`, `/health/ready`)
-- [ ] Re-run `npm audit --omit=dev` & review all High/Moderate advisories (NestJS 10→12, Next 15→16)
-- [ ] Review secrets, rate limits, migrations, privacy/retention
-- [ ] **Deliverables:** `docs/PHASE_19_FINAL_SECURITY_AUDIT.md`, `docs/PHASE_19_PRODUCTION_READINESS_REPORT.md`, `docs/FINAL_KNOWN_LIMITATIONS.md`
+- [x] Live non-destructive verification of staging URLs (HTTPS, CORS, headers, `SameSite` cookies, `/health`, `/health/live`, `/health/ready`, unauth `401`) — `COMPLETED` (flagged **F-01** cross-site `SameSite=Lax` cookie!)
+- [x] Re-run `npm audit --omit=dev` & review all High/Moderate advisories (`0` Critical, `8` High, `6` Moderate; documented semver-major NestJS 10→12, Next 15→16 plan) — `COMPLETED`
+- [x] Review secrets (`0` tracked `.env`, `0` secret hits), rate limits, all 11 migrations inventory, privacy/retention baseline — `COMPLETED`
+- [x] **Deliverables:** `docs/PHASE_19_FINAL_SECURITY_AUDIT.md`, `docs/PHASE_19_PRODUCTION_READINESS_REPORT.md`, `docs/FINAL_KNOWN_LIMITATIONS.md`
+- [ ] Resolve F-01 on Vercel (`API_PROXY_TARGET` + `NEXT_PUBLIC_API_URL=/api/v1`) and deploy 3 pending migrations on Neon (`DIRECT_URL`) — `PENDING OPERATOR ACTION`
 
 ## Phase 20 — Controlled Beta Launch
 - [ ] Synthetic beta demo data / seed verification

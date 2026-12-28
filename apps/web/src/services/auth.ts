@@ -109,3 +109,30 @@ export async function forgotPasswordRequest(email: string): Promise<{ message: s
     skipAuthRefresh: true,
   });
 }
+
+export async function resetPasswordRequest(
+  token: string,
+  newPassword: string,
+): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>('/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ token, newPassword }),
+    skipAuthRefresh: true,
+  });
+}
+
+export async function verifyEmailRequest(token: string): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>('/auth/verify-email', {
+    method: 'POST',
+    body: JSON.stringify({ token }),
+    skipAuthRefresh: true,
+  });
+}
+
+export async function resendVerificationRequest(email: string): Promise<{ message: string }> {
+  return apiRequest<{ message: string }>('/auth/resend-verification', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+    skipAuthRefresh: true,
+  });
+}

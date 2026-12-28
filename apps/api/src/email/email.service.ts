@@ -158,7 +158,7 @@ export class EmailService {
     expiresInMinutes: number;
     requestId: string;
   }): Promise<EmailSendResult> {
-    const resetUrl = this.buildSafeAppUrl('/forgot-password', { token: params.token });
+    const resetUrl = this.buildSafeAppUrl('/reset-password', { token: params.token });
     const rendered = passwordResetTemplate({
       resetUrl,
       expiresInMinutes: params.expiresInMinutes,
@@ -177,7 +177,7 @@ export class EmailService {
     userId: string;
     tokenId?: string;
   }): Promise<EmailSendResult> {
-    const verifyUrl = this.buildSafeAppUrl('/login', { verifyToken: params.token });
+    const verifyUrl = this.buildSafeAppUrl('/verify-email', { token: params.token });
     const rendered = emailVerificationTemplate({
       verifyUrl,
       expiresInHours: params.expiresInHours,
