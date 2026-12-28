@@ -28,6 +28,7 @@ describe('CandidateService', () => {
     storePrivateDocument: jest.Mock;
     getDownloadDescriptor: jest.Mock;
     deletePrivateObject: jest.Mock;
+    assertUploadQuota: jest.Mock;
   };
   let questionsService: QuestionsService;
   let prismaMock: {
@@ -36,6 +37,7 @@ describe('CandidateService', () => {
       findFirst: jest.Mock;
       create: jest.Mock;
       update: jest.Mock;
+      aggregate: jest.Mock;
     };
     assessment: { findFirst: jest.Mock; findUnique: jest.Mock };
     assessmentInvitation: {
@@ -116,7 +118,12 @@ describe('CandidateService', () => {
   beforeEach(() => {
     prismaMock = {
       candidateProfile: { findUnique: jest.fn(), create: jest.fn(), upsert: jest.fn() },
-      storedFile: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
+      storedFile: {
+        findFirst: jest.fn(),
+        create: jest.fn(),
+        update: jest.fn(),
+        aggregate: jest.fn().mockResolvedValue({ _sum: { sizeBytes: 0 } }),
+      },
       assessment: { findFirst: jest.fn(), findUnique: jest.fn() },
       assessmentInvitation: {
         findUnique: jest.fn(),
@@ -152,6 +159,7 @@ describe('CandidateService', () => {
       storePrivateDocument: jest.fn(),
       getDownloadDescriptor: jest.fn(),
       deletePrivateObject: jest.fn().mockResolvedValue(undefined),
+      assertUploadQuota: jest.fn(),
     };
     service = new CandidateService(
       prismaMock as unknown as PrismaService,

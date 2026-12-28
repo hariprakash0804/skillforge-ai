@@ -188,6 +188,12 @@ export class CandidateService {
       };
     }
 
+    const usageAgg = await this.prisma.storedFile.aggregate({
+      where: { deletedAt: null },
+      _sum: { sizeBytes: true },
+    });
+    this.storageService.assertUploadQuota(usageAgg._sum.sizeBytes ?? 0, file.buffer.length);
+
     let stored;
     try {
       stored = await this.storageService.storePrivateDocument({

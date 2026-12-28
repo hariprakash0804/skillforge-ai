@@ -17,10 +17,13 @@ export class ClamAvScannerService {
   constructor(private readonly configService: ConfigService) {}
 
   isRequired(): boolean {
+    // Production ALWAYS requires malware scanning — never silently skip in prod.
+    if (this.configService.get<string>('NODE_ENV') === 'production') {
+      return true;
+    }
     const raw = this.configService.get<string>('MALWARE_SCAN_REQUIRED');
     if (raw === 'true') return true;
-    if (raw === 'false') return false;
-    return this.configService.get<string>('NODE_ENV') === 'production';
+    return false;
   }
 
   isConfigured(): boolean {

@@ -195,6 +195,12 @@ export class S3StorageProvider implements StorageProvider {
     const endpoint =
       this.configService.get<string>('S3_ENDPOINT')?.trim() ||
       `https://s3.${region}.amazonaws.com`;
+    if (
+      this.configService.get<string>('NODE_ENV') === 'production' &&
+      !endpoint.startsWith('https://')
+    ) {
+      throw new Error('S3_ENDPOINT must use HTTPS in production');
+    }
     const ttlRaw = Number(this.configService.get<string>('S3_SIGNED_URL_TTL_SECONDS') ?? 300);
     const defaultSignedTtlSeconds =
       Number.isFinite(ttlRaw) && ttlRaw >= 60 && ttlRaw <= 900 ? ttlRaw : 300;

@@ -272,4 +272,85 @@ describe('StorageModule — Security, Magic-Byte Validation & Fail-Closed Scanni
       }),
     ).rejects.toThrow();
   });
+
+  it('enforces zero-cost R2 free-tier storage cap, Class A ops cap, and production upload kill-switch', async () => {
+    const capCfg = makeConfig({
+      NODE_ENV: 'production',
+      STORAGE_PROVIDER: 's3',
+      S3_BUCKET: 'skillforge-private',
+      S3_ACCESS_KEY_ID: 'key',
+      S3_SECRET_ACCESS_KEY: 'secret',
+      CLAMAV_HOST: 'clamav.internal',
+      STORAGE_ALLOW_PRODUCTION_UPLOADS: 'true',
+      STORAGE_MAX_TOTAL_BYTES: '1000',
+      STORAGE_WARN_THRESHOLD_PERCENT: '75',
+      STORAGE_MAX_MONTHLY_CLASS_A_OPS: '10',
+    });
+    const capService = new StorageService(
+      capCfg,
+      new LocalStorageProvider(capCfg),
+      new S3StorageProvider(capCfg),
+      new ClamAvScannerService(capCfg),
+    );
+
+    expect(() => capService.assertUploadQuota(600, 200)).not.toThrow();
+    expect(() => capService.assertUploadQuota(900, 200)).toThrow(ServiceUnavailableException);
+
+    // Production without ClamAV disables uploads unconditionally (fail-closed)
+    const noScannerCfg = makeConfig({
+      NODE_ENV: 'production',
+      STORAGE_PROVIDER: 's3',
+      STORAGE_ALLOW_PRODUCTION_UPLOADS: 'true',
+    });
+    const noScannerService = new StorageService(
+      noScannerCfg,
+      new LocalStorageProvider(noScannerCfg),
+      new S3StorageProvider(noScannerCfg),
+      new ClamAvScannerService(noScannerCfg),
+    );
+    expect(noScannerService.areProductionUploadsEnabled()).toBe(false);
+    expect(() => noScannerService.assertUploadQuota(0, 10)).toThrow(ServiceUnavailableException);
+
+    // Env validation blocks MALWARE_SCAN_REQUIRED=false and http:// S3_ENDPOINT in production
+    expect(
+      apiEnvSchema.safeParse({
+        NODE_ENV: 'production',
+        DATABASE_URL: 'postgresql://u:p@db:5432/sf',
+        JWT_ACCESS_SECRET: 'a'.repeat(32),
+        JWT_REFRESH_SECRET: 'b'.repeat(32),
+        CORS_ORIGIN: 'https://app.skillforge.test',
+        MALWARE_SCAN_REQUIRED: 'false',
+      }).success,
+    ).toBe(false);
+    expect(
+      apiEnvSchema.safeParse({
+        NODE_ENV: 'production',
+        DATABASE_URL: 'postgresql://u:p@db:5432/sf',
+        JWT_ACCESS_SECRET: 'a'.repeat(32),
+        JWT_REFRESH_SECRET: 'b'.repeat(32),
+        CORS_ORIGIN: 'https://app.skillforge.test',
+        STORAGE_PROVIDER: 's3',
+        S3_BUCKET: 'sf-private',
+        S3_ACCESS_KEY_ID: 'key',
+        S3_SECRET_ACCESS_KEY: 'secret',
+        S3_ENDPOINT: 'http://insecure.example',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('rejects non-HTTPS S3_ENDPOINT in production', async () => {
+    const insecureS3 = new S3StorageProvider(
+      makeConfig({
+        NODE_ENV: 'production',
+        STORAGE_PROVIDER: 's3',
+        S3_ENDPOINT: 'http://account.r2.cloudflarestorage.com',
+        S3_BUCKET: 'skillforge-private',
+        S3_ACCESS_KEY_ID: 'key',
+        S3_SECRET_ACCESS_KEY: 'secret',
+      }),
+    );
+    await expect(
+      insecureS3.getSignedDownloadUrl('resumes/u/a.pdf', 'a.pdf', 'application/pdf'),
+    ).rejects.toThrow(/HTTPS/i);
+  });
 });

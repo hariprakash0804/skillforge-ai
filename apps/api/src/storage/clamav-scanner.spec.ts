@@ -143,4 +143,14 @@ describe('ClamAvScannerService (TCP INSTREAM protocol)', () => {
       reason: 'MALWARE_SCANNER_NOT_CONFIGURED',
     });
   });
+
+  it('never silently skips malware scanning in production even if MALWARE_SCAN_REQUIRED=false', () => {
+    const scanner = new ClamAvScannerService(
+      makeConfig({
+        NODE_ENV: 'production',
+        MALWARE_SCAN_REQUIRED: 'false',
+      }),
+    );
+    expect(scanner.isRequired()).toBe(true);
+  });
 });

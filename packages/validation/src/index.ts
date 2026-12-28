@@ -84,6 +84,12 @@ export const apiEnvSchema = z.object({
   S3_ACCESS_KEY_ID: optionalTrimmedString,
   S3_SECRET_ACCESS_KEY: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
   S3_SIGNED_URL_TTL_SECONDS: optionalIntInRange(60, 900),
+  // Zero-cost Cloudflare R2 Standard safeguards (defaults stay well under 10 GB / 1M A / 10M B free tier).
+  STORAGE_MAX_TOTAL_BYTES: optionalIntInRange(1024 * 1024, 100 * 1024 * 1024 * 1024),
+  STORAGE_WARN_THRESHOLD_PERCENT: optionalIntInRange(1, 99),
+  STORAGE_MAX_MONTHLY_CLASS_A_OPS: optionalIntInRange(100, 100_000_000),
+  STORAGE_MAX_MONTHLY_CLASS_B_OPS: optionalIntInRange(100, 100_000_000),
+  STORAGE_ALLOW_PRODUCTION_UPLOADS: optionalBoolEnum,
   CLAMAV_HOST: optionalTrimmedString,
   CLAMAV_PORT: optionalIntInRange(1, 65535),
   CLAMAV_TIMEOUT_MS: optionalIntInRange(1000, 60000),
@@ -139,6 +145,36 @@ export const apiEnvSchema = z.object({
         });
       }
     }
+  }
+  if (env.NODE_ENV === 'production' && env.MALWARE_SCAN_REQUIRED === 'false') {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['MALWARE_SCAN_REQUIRED'],
+      message: 'MALWARE_SCAN_REQUIRED cannot be disabled in production',
+    });
+  }
+  if (
+    env.NODE_ENV === 'production' &&
+    env.STORAGE_PROVIDER === 's3' &&
+    env.S3_ENDPOINT &&
+    !env.S3_ENDPOINT.startsWith('https://')
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['S3_ENDPOINT'],
+      message: 'S3_ENDPOINT must use https:// in production',
+    });
+  }
+  if (
+    env.NODE_ENV === 'production' &&
+    env.STORAGE_ALLOW_PRODUCTION_UPLOADS === 'true' &&
+    !env.CLAMAV_HOST
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['CLAMAV_HOST'],
+      message: 'CLAMAV_HOST is required when STORAGE_ALLOW_PRODUCTION_UPLOADS=true in production',
+    });
   }
   if (env.NODE_ENV === 'production' && env.MALWARE_SCAN_REQUIRED === 'true' && !env.CLAMAV_HOST) {
     ctx.addIssue({

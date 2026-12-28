@@ -1,0 +1,37 @@
+# ==============================================================================
+# SkillForge AI — Local ClamAV Daemon (Zero-Cost Development & Testing ONLY)
+# SECURITY:
+#   - Binds STRICTLY to 127.0.0.1:3310 (never expose clamd TCP port publicly).
+#   - Compatible with CLAMAV_HOST=127.0.0.1 and CLAMAV_PORT=3310 in apps/api/.env.
+#   - For future remote deployment, point CLAMAV_HOST to a private VPC/sidecar
+#     service running the same image without modifying application code.
+#
+# Usage:
+#   docker compose -f infrastructure/docker/clamav-compose.yml up -d
+#   docker compose -f infrastructure/docker/clamav-compose.yml ps
+#   docker compose -f infrastructure/docker/clamav-compose.yml down
+# ==============================================================================
+
+services:
+  clamav:
+    image: clamav/clamav:stable
+    container_name: skillforge-clamav
+    restart: unless-stopped
+    # Localhost-only binding — NEVER publish as "3310:3310" on a public host.
+    ports:
+      - "127.0.0.1:3310:3310"
+    volumes:
+      - clamav_db:/var/lib/clamav
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 60s
+      timeout: 15s
+      retries: 5
+      start_period: 120s
+
+volumes:
+  clamav_db:
