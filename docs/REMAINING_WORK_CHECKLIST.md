@@ -25,15 +25,18 @@ Status legend:
 - [x] **Deliverables:** `docs/PHASE_15_FILE_STORAGE_SECURITY_AUDIT.md`, `docs/PHASE_15_DATABASE_DISASTER_RECOVERY.md`
 
 ## Phase 16 — Live Integration Completion
-- [x] **16.1** `EmailModule` (`nodemailer@^11.3.0`), SMTP + mock adapters, 6 responsive XSS-escaped templates, invitation email wiring — `IMPLEMENTED`, `LOCALLY TESTED`
-- [ ] **16.1** Real password-reset token table + expiry + single-use workflow (`POST /auth/forgot-password` currently returns honest `501 Not Implemented`) — `NOT IMPLEMENTED`
-- [ ] **16.1** Email verification token workflow — `NOT IMPLEMENTED`
+- [x] **16.1** `EmailModule` (`nodemailer@^11.3.0`), SMTP + mock adapters, 6 responsive XSS-escaped templates, invitation email wiring, SMTP error redaction — `IMPLEMENTED`, `LOCALLY TESTED`
+- [x] **16.1** Backend password-reset token table + expiry + atomic single-use workflow (`POST /auth/forgot-password`, `POST /auth/reset-password`) — `IMPLEMENTED`, `LOCALLY TESTED` (`23/23` suites, `154/154` tests)
+- [x] **16.1** Backend email verification token workflow (`POST /auth/verify-email`, `POST /auth/resend-verification`, `tokenId` idempotency) — `IMPLEMENTED`, `LOCALLY TESTED`
+- [ ] **16.1** Apply migration `20261228130000_add_auth_action_tokens` to staging (`prisma migrate deploy` with Neon `DIRECT_URL`) — `PENDING`
+- [ ] **16.1** Test password reset and email verification against the staging database — `PENDING`
+- [ ] **16.1** Complete frontend reset-password and email-verification pages and test their complete flows — `PENDING`
 - [ ] **16.1** Live SMTP delivery verification in staging — `EXTERNAL INFRA REQUIRED`
 - [x] **16.2** Hardened Judge0 CE async polling adapter, limits, `enable_network: false`, hidden test confidentiality, worker lease fencing — `IMPLEMENTED`, `LOCALLY TESTED`
 - [ ] **16.2** Live isolated Judge0 CE sandbox deployment & staging verification (keep `BLOCKED` until deployed) — `EXTERNAL INFRA REQUIRED`
 - [x] **16.3** `AiModule` (`gemini`, `ollama`, `mock`), Zod output validation, retries, usage tracking, quotas — `IMPLEMENTED`, `LOCALLY TESTED`
 - [ ] **16.3** Live Gemini / Ollama staging verification & prompt-injection regression review — `EXTERNAL INFRA REQUIRED`
-- [ ] **Deliverable:** `docs/PHASE_16_INTEGRATION_VERIFICATION.md`
+- [x] **Deliverable:** `docs/PHASE_16_INTEGRATION_VERIFICATION.md` (Stage 16.1 recorded; Stages 16.2 & 16.3 pending)
 
 ## Phase 17 — End-to-End Testing (Playwright)
 - [ ] Install & configure Playwright (`playwright.config.ts`)

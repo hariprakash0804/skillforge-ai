@@ -47,6 +47,11 @@
 | Live PostgreSQL integration test for reset/verify tokens | **NOT TESTED** | Pending migration deploy on local/staging DB |
 | Web forgot-password UI wiring to new `reset-password` / `verify-email` endpoints | **NOT TESTED** | Backend endpoints complete; frontend form connection can be verified in Stage 17 E2E |
 
+### Outstanding Stage 16.1 Follow-Up Tasks
+1. **Apply migration `20261228130000_add_auth_action_tokens` to staging** (run `prisma migrate deploy` with Neon `DIRECT_URL`).
+2. **Test password reset and email verification against the staging database** (verify hashed storage, single-use replay rejection, expiry, refresh-session revocation, and `isVerified` update).
+3. **Complete frontend reset-password and email-verification pages and test their complete flows** (wire `/forgot-password`, reset-password token form, and email-verification / resend UI end-to-end).
+
 ### Zero-Cost SMTP Verification Steps (When Ready)
 Use a free-tier SMTP provider (e.g., Brevo or Resend SMTP) or local Mailpit (`axllent/mailpit` Docker):
 1. Configure `EMAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM_ADDRESS`, `APP_PUBLIC_URL` on Render/local env (never in `NEXT_PUBLIC_*`).
