@@ -41,9 +41,9 @@ Status legend:
 
 ## Phase 17 — End-to-End Testing (Playwright)
 - [x] Install & configure Playwright (`playwright.config.ts`, Chromium `161.0.8219.4`, `e2e*` scripts, isolated fixtures, synthetic PDF, updated `smoke.spec.ts` `5/5` PASS) — `IMPLEMENTED`, `LOCALLY TESTED`
-- [ ] Candidate E2E workflow suite (Stage 17.2)
-- [ ] Organization E2E workflow suite (Stage 17.3)
-- [ ] Super Admin E2E workflow suite (Stage 17.4)
+- [x] Candidate E2E workflow suite (Stage 17.2 — `tests/e2e/candidate.spec.ts`, `6/6` PASS vs disposable `skillforge_e2e_test`) — `IMPLEMENTED`, `LOCALLY TESTED`
+- [x] Organization E2E workflow suite (Stage 17.3 — `tests/e2e/organization.spec.ts`, `5/5` PASS vs disposable `skillforge_e2e_test`) — `IMPLEMENTED`, `LOCALLY TESTED`
+- [x] Super Admin E2E workflow suite (Stage 17.4 — `tests/e2e/admin.spec.ts`, `5/5` PASS vs disposable `skillforge_e2e_test`; also fixed P0 frontend double-refresh race bug!) — `IMPLEMENTED`, `LOCALLY TESTED`
 - [ ] Security & Multi-tenant & Integrity & Frontend Quality E2E suites (Stages 17.5–17.8)
 - [ ] GitHub Actions CI Playwright E2E job (Stage 17.9)
 - [ ] **Deliverables:** `docs/PHASE_17_TEST_PLAN.md` (done), `docs/PHASE_17_STAGE_1_INFRASTRUCTURE.md` (done), `docs/PHASE_17_E2E_TEST_REPORT.md` (pending Stage 17.10)

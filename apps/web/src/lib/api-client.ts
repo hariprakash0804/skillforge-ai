@@ -3,7 +3,7 @@ const API_BASE_URL =
 
 // Access token is intentionally kept in memory only (never localStorage or sessionStorage).
 let inMemoryAccessToken: string | null = null;
-let refreshInFlight: Promise<boolean> | null = null;
+let refreshInFlight: Promise<unknown | null> | null = null;
 
 export function setAccessToken(token: string | null): void {
   inMemoryAccessToken = token;
@@ -43,12 +43,17 @@ async function parseErrorMessage(response: Response): Promise<string> {
   return response.statusText || `Request failed (${response.status})`;
 }
 
-async function attemptTokenRefresh(): Promise<boolean> {
+/**
+ * Single-flight refresh lock shared by both AuthProvider session restore and
+ * the 401 retry interceptor. Prevents concurrent POST /auth/refresh calls from
+ * triggering backend refresh-token reuse detection and revoking active sessions.
+ */
+export async function performSharedTokenRefresh<T = { accessToken?: string }>(): Promise<T | null> {
   if (refreshInFlight) {
-    return refreshInFlight;
+    return (await refreshInFlight) as T | null;
   }
 
-  refreshInFlight = (async () => {
+  refreshInFlight = (async (): Promise<unknown | null> => {
     try {
       const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
         method: 'POST',
@@ -58,25 +63,30 @@ async function attemptTokenRefresh(): Promise<boolean> {
 
       if (!response.ok) {
         setAccessToken(null);
-        return false;
+        return null;
       }
 
       const data = (await response.json()) as { accessToken?: string };
       if (data.accessToken) {
         setAccessToken(data.accessToken);
-        return true;
+        return data;
       }
       setAccessToken(null);
-      return false;
+      return null;
     } catch {
       setAccessToken(null);
-      return false;
+      return null;
     } finally {
       refreshInFlight = null;
     }
   })();
 
-  return refreshInFlight;
+  return (await refreshInFlight) as T | null;
+}
+
+async function attemptTokenRefresh(): Promise<boolean> {
+  const data = await performSharedTokenRefresh<{ accessToken?: string }>();
+  return Boolean(data?.accessToken);
 }
 
 export async function apiRequest<T>(

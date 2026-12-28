@@ -89,17 +89,27 @@ export async function cleanupByRunId(prisma: PrismaClient, runId: string): Promi
     throw new Error('SAFETY ABORT: Invalid runId supplied for scoped E2E cleanup.');
   }
 
-  const orgs = await prisma.organization.findMany({
-    where: { slug: { startsWith: `e2e-${safeRunId}-` } },
-    select: { id: true },
-  });
   const users = await prisma.user.findMany({
     where: { email: { startsWith: `e2e-${safeRunId}-` } },
+    select: { id: true },
+  });
+  const userIds = users.map((u) => u.id);
+
+  const orgs = await prisma.organization.findMany({
+    where: {
+      OR: [
+        { slug: { startsWith: `e2e-${safeRunId}-` } },
+        { slug: { contains: safeRunId } },
+        ...(userIds.length > 0
+          ? [{ members: { some: { userId: { in: userIds } } } }]
+          : []),
+      ],
+    },
     select: { id: true },
   });
 
   await cleanupTrackedRecords(prisma, {
     organizationIds: orgs.map((o) => o.id),
-    userIds: users.map((u) => u.id),
+    userIds,
   });
 }

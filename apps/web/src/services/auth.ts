@@ -4,7 +4,7 @@ import type {
   OrganizationAuthResponse,
   OrganizationLoginResponse,
 } from '@skillforge/shared-types';
-import { apiRequest, setAccessToken } from '@/lib/api-client';
+import { apiRequest, performSharedTokenRefresh, setAccessToken } from '@/lib/api-client';
 
 export interface LoginPayload {
   email: string;
@@ -70,11 +70,10 @@ export async function loginOrganizationRequest(
 }
 
 export async function refreshSessionRequest(): Promise<AuthTokenResponse> {
-  const data = await apiRequest<AuthTokenResponse>('/auth/refresh', {
-    method: 'POST',
-    skipAuthRefresh: true,
-  });
-  setAccessToken(data.accessToken);
+  const data = await performSharedTokenRefresh<AuthTokenResponse>();
+  if (!data?.accessToken) {
+    throw new Error('Unable to refresh session');
+  }
   return data;
 }
 
