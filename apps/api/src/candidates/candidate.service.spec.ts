@@ -2,12 +2,14 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import {
   AssessmentInvitationStatus,
   AssessmentStatus,
   AttemptStatus,
   DifficultyLevel,
+  FileScanStatus,
   QuestionStatus,
   QuestionType,
   UserRole,
@@ -16,14 +18,25 @@ import type { AuditService } from '../audit/audit.service';
 import type { EmailService } from '../email/email.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import { QuestionsService } from '../questions/questions.service';
+import type { StorageService } from '../storage/storage.service';
 import { CandidateService } from './candidate.service';
 
 describe('CandidateService', () => {
   let service: CandidateService;
   let auditMock: { record: jest.Mock };
+  let storageMock: {
+    storePrivateDocument: jest.Mock;
+    getDownloadDescriptor: jest.Mock;
+    deletePrivateObject: jest.Mock;
+  };
   let questionsService: QuestionsService;
   let prismaMock: {
     candidateProfile: { findUnique: jest.Mock; create: jest.Mock; upsert: jest.Mock };
+    storedFile: {
+      findFirst: jest.Mock;
+      create: jest.Mock;
+      update: jest.Mock;
+    };
     assessment: { findFirst: jest.Mock; findUnique: jest.Mock };
     assessmentInvitation: {
       findUnique: jest.Mock;
@@ -33,6 +46,7 @@ describe('CandidateService', () => {
     };
     assessmentAttempt: {
       findMany: jest.Mock;
+      findFirst: jest.Mock;
       findUnique: jest.Mock;
       create: jest.Mock;
       update: jest.Mock;
@@ -102,6 +116,7 @@ describe('CandidateService', () => {
   beforeEach(() => {
     prismaMock = {
       candidateProfile: { findUnique: jest.fn(), create: jest.fn(), upsert: jest.fn() },
+      storedFile: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
       assessment: { findFirst: jest.fn(), findUnique: jest.fn() },
       assessmentInvitation: {
         findUnique: jest.fn(),
@@ -111,6 +126,7 @@ describe('CandidateService', () => {
       },
       assessmentAttempt: {
         findMany: jest.fn(),
+        findFirst: jest.fn(),
         findUnique: jest.fn(),
         create: jest.fn(),
         update: jest.fn(),
@@ -132,11 +148,17 @@ describe('CandidateService', () => {
     const emailMock = {
       sendAssessmentInvitation: jest.fn().mockResolvedValue({ status: 'MOCK_DEV', provider: 'mock' }),
     } as unknown as EmailService;
+    storageMock = {
+      storePrivateDocument: jest.fn(),
+      getDownloadDescriptor: jest.fn(),
+      deletePrivateObject: jest.fn().mockResolvedValue(undefined),
+    };
     service = new CandidateService(
       prismaMock as unknown as PrismaService,
       questionsService,
       auditMock as unknown as AuditService,
       emailMock,
+      storageMock as unknown as StorageService,
     );
   });
 
@@ -289,5 +311,207 @@ describe('CandidateService', () => {
         'cand-1',
       ),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('uploads clean binary resume, persists StoredFile, and logs audit event', async () => {
+    const pdf = Buffer.from('%PDF-1.7\nresume payload');
+    prismaMock.storedFile.findFirst.mockResolvedValue(null);
+    prismaMock.candidateProfile.findUnique.mockResolvedValue(null);
+    storageMock.storePrivateDocument.mockResolvedValue({
+      objectKey: 'resumes/cand-1/uuid-rand.pdf',
+      provider: 's3',
+      sizeBytes: pdf.length,
+      sha256: 'a'.repeat(64),
+      contentType: 'application/pdf',
+      scanStatus: 'CLEAN',
+      safeFileName: 'ada.pdf',
+    });
+    prismaMock.storedFile.create.mockResolvedValue({
+      id: 'file-1',
+      objectKey: 'resumes/cand-1/uuid-rand.pdf',
+      provider: 's3',
+      safeFileName: 'ada.pdf',
+      contentType: 'application/pdf',
+      sizeBytes: pdf.length,
+      sha256: 'a'.repeat(64),
+      scanStatus: FileScanStatus.CLEAN,
+      quarantined: false,
+      scannedAt: now,
+      createdAt: now,
+    });
+    prismaMock.candidateProfile.upsert.mockResolvedValue({
+      id: 'prof-1',
+      userId: 'cand-1',
+      resumeUrl: '/api/v1/candidates/me/resume/download',
+      skills: [],
+      education: [],
+      experience: [],
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const result = await service.uploadResumeFile('cand-1', {
+      originalname: '../../ada.pdf',
+      mimetype: 'application/pdf',
+      size: pdf.length,
+      buffer: pdf,
+    });
+
+    expect(result.deduplicated).toBe(false);
+    expect(result.file.scanStatus).toBe(FileScanStatus.CLEAN);
+    expect(storageMock.storePrivateDocument).toHaveBeenCalledTimes(1);
+    expect(auditMock.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'CANDIDATE_RESUME_UPLOADED' }),
+      expect.anything(),
+    );
+  });
+
+  it('reuses existing active clean StoredFile on duplicate SHA-256 upload', async () => {
+    const pdf = Buffer.from('%PDF-1.7\nsame resume');
+    prismaMock.storedFile.findFirst.mockResolvedValue({
+      id: 'file-existing',
+      safeFileName: 'ada.pdf',
+      contentType: 'application/pdf',
+      sizeBytes: pdf.length,
+      scanStatus: FileScanStatus.CLEAN,
+      quarantined: false,
+      scannedAt: now,
+      createdAt: now,
+    });
+    prismaMock.candidateProfile.upsert.mockResolvedValue({
+      id: 'prof-1',
+      userId: 'cand-1',
+      resumeUrl: '/api/v1/candidates/me/resume/download',
+      skills: [],
+      education: [],
+      experience: [],
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const result = await service.uploadResumeFile('cand-1', {
+      originalname: 'ada.pdf',
+      mimetype: 'application/pdf',
+      size: pdf.length,
+      buffer: pdf,
+    });
+
+    expect(result.deduplicated).toBe(true);
+    expect(storageMock.storePrivateDocument).not.toHaveBeenCalled();
+    expect(auditMock.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'CANDIDATE_RESUME_DUPLICATE_REUSED' }),
+    );
+  });
+
+  it('audits malware rejection and scanner outage on resume upload', async () => {
+    const pdf = Buffer.from('%PDF-1.7\neicar');
+    prismaMock.storedFile.findFirst.mockResolvedValue(null);
+    storageMock.storePrivateDocument.mockRejectedValueOnce(
+      new BadRequestException('Upload rejected: file failed malware security inspection.'),
+    );
+
+    await expect(
+      service.uploadResumeFile('cand-1', {
+        originalname: 'eicar.pdf',
+        mimetype: 'application/pdf',
+        size: pdf.length,
+        buffer: pdf,
+      }),
+    ).rejects.toThrow(BadRequestException);
+    expect(auditMock.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'CANDIDATE_RESUME_REJECTED_MALWARE' }),
+    );
+
+    storageMock.storePrivateDocument.mockRejectedValueOnce(
+      new ServiceUnavailableException('scanner offline'),
+    );
+    await expect(
+      service.uploadResumeFile('cand-1', {
+        originalname: 'ada.pdf',
+        mimetype: 'application/pdf',
+        size: pdf.length,
+        buffer: pdf,
+      }),
+    ).rejects.toThrow(ServiceUnavailableException);
+    expect(auditMock.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'CANDIDATE_RESUME_SCAN_FAILED' }),
+    );
+  });
+
+  it('blocks cross-tenant organization download when candidate has no org invitation or attempt', async () => {
+    prismaMock.user.findUnique.mockResolvedValue({ id: 'cand-1', email: 'cand@example.com' });
+    prismaMock.assessmentInvitation.findFirst.mockResolvedValue(null);
+    prismaMock.assessmentAttempt.findFirst.mockResolvedValue(null);
+
+    await expect(
+      service.downloadCandidateResumeForOrg('org-other', 'cand-1', 'rec-other'),
+    ).rejects.toThrow(ForbiddenException);
+    expect(storageMock.getDownloadDescriptor).not.toHaveBeenCalled();
+  });
+
+  it('allows invited organization recruiter to download CLEAN resume and records audit log', async () => {
+    prismaMock.user.findUnique.mockResolvedValue({ id: 'cand-1', email: 'cand@example.com' });
+    prismaMock.assessmentInvitation.findFirst.mockResolvedValue({ id: 'inv-1' });
+    prismaMock.assessmentAttempt.findFirst.mockResolvedValue(null);
+    prismaMock.candidateProfile.findUnique.mockResolvedValue({
+      userId: 'cand-1',
+      resumeFile: {
+        id: 'file-1',
+        objectKey: 'resumes/cand-1/obj.pdf',
+        safeFileName: 'ada.pdf',
+        contentType: 'application/pdf',
+        scanStatus: FileScanStatus.CLEAN,
+        deletedAt: null,
+      },
+    });
+    storageMock.getDownloadDescriptor.mockResolvedValue({
+      mode: 'signed_url',
+      url: 'https://r2.example/signed',
+      expiresInSeconds: 300,
+      safeFileName: 'ada.pdf',
+      contentType: 'application/pdf',
+    });
+
+    const desc = await service.downloadCandidateResumeForOrg('org-1', 'cand-1', 'rec-1');
+    expect(desc.mode).toBe('signed_url');
+    expect(auditMock.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationId: 'org-1',
+        actorId: 'rec-1',
+        action: 'ORG_CANDIDATE_RESUME_DOWNLOADED',
+      }),
+    );
+  });
+
+  it('deletes stored object, soft-deletes StoredFile, and logs audit event on deleteResume', async () => {
+    prismaMock.candidateProfile.findUnique.mockResolvedValue({
+      userId: 'cand-1',
+      resumeFile: {
+        id: 'file-1',
+        objectKey: 'resumes/cand-1/obj.pdf',
+        deletedAt: null,
+      },
+    });
+    prismaMock.storedFile.update.mockResolvedValue({});
+    prismaMock.candidateProfile.upsert.mockResolvedValue({
+      id: 'prof-1',
+      userId: 'cand-1',
+      resumeUrl: null,
+      skills: [],
+      education: [],
+      experience: [],
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    await service.deleteResume('cand-1');
+    expect(prismaMock.storedFile.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'file-1' } }),
+    );
+    expect(storageMock.deletePrivateObject).toHaveBeenCalledWith('resumes/cand-1/obj.pdf');
+    expect(auditMock.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'CANDIDATE_RESUME_DELETED', entityId: 'file-1' }),
+      expect.anything(),
+    );
   });
 });

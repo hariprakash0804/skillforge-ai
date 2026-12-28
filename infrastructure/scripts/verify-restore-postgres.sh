@@ -38,13 +38,18 @@ fi
 echo "[$(date -u +%FT%TZ)] Restoring into disposable database '${DB_NAME}'..."
 pg_restore --clean --if-exists --no-owner --no-acl --dbname="${VERIFY_DATABASE_URL}" "${RESTORE_INPUT}"
 
-echo "[$(date -u +%FT%TZ)] Checking core tables and Prisma migrations..."
+echo "[$(date -u +%FT%TZ)] Checking core tables, row counts, and Prisma migrations..."
 psql "${VERIFY_DATABASE_URL}" -v ON_ERROR_STOP=1 -c "
   SELECT table_name
   FROM information_schema.tables
   WHERE table_schema = 'public'
   ORDER BY table_name;
   SELECT count(*) AS applied_migrations FROM _prisma_migrations WHERE finished_at IS NOT NULL;
+  SELECT 'users' AS table_name, count(*) AS rows FROM users
+  UNION ALL SELECT 'organizations', count(*) FROM organizations
+  UNION ALL SELECT 'assessments', count(*) FROM assessments
+  UNION ALL SELECT 'assessment_attempts', count(*) FROM assessment_attempts
+  UNION ALL SELECT 'evaluations', count(*) FROM evaluations;
 "
 
 echo "[$(date -u +%FT%TZ)] Restore verification succeeded for '${DB_NAME}'."

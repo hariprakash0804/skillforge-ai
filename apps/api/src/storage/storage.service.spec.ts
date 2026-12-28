@@ -232,4 +232,44 @@ describe('StorageModule — Security, Magic-Byte Validation & Fail-Closed Scanni
     expect(url).toContain('response-content-disposition=attachment');
     expect(url).not.toContain('test-secret-key');
   });
+
+  it('blocks downloads for PENDING, SCANNING, INFECTED, and FAILED files and allows CLEAN', async () => {
+    const cfg = makeConfig({
+      NODE_ENV: 'production',
+      STORAGE_PROVIDER: 'local',
+      LOCAL_STORAGE_DIR: tempDir,
+      MALWARE_SCAN_REQUIRED: 'true',
+    });
+    const service = new StorageService(
+      cfg,
+      new LocalStorageProvider(cfg),
+      new S3StorageProvider(cfg),
+      new ClamAvScannerService(cfg),
+    );
+
+    expect(service.isDownloadPermitted('CLEAN')).toBe(true);
+    expect(service.isDownloadPermitted('PENDING')).toBe(false);
+    expect(service.isDownloadPermitted('SCANNING')).toBe(false);
+    expect(service.isDownloadPermitted('INFECTED')).toBe(false);
+    expect(service.isDownloadPermitted('FAILED')).toBe(false);
+    expect(service.isDownloadPermitted('SKIPPED_DEV')).toBe(false);
+
+    await expect(
+      service.getDownloadDescriptor({
+        objectKey: 'resumes/cand-1/x.pdf',
+        safeFileName: 'x.pdf',
+        contentType: 'application/pdf',
+        scanStatus: 'PENDING',
+      }),
+    ).rejects.toThrow();
+
+    await expect(
+      service.getDownloadDescriptor({
+        objectKey: 'resumes/cand-1/x.pdf',
+        safeFileName: 'x.pdf',
+        contentType: 'application/pdf',
+        scanStatus: 'INFECTED',
+      }),
+    ).rejects.toThrow();
+  });
 });

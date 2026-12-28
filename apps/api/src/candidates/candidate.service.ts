@@ -12,9 +12,11 @@ import {
   AttemptStatus,
   CandidateAnswer,
   CandidateProfile,
+  FileScanStatus,
   Prisma,
   QuestionType,
 } from '@prisma/client';
+import { createHash } from 'node:crypto';
 import type {
   AssessmentInvitationItem,
   AssessmentSummary,
@@ -27,12 +29,22 @@ import type { AuthenticatedUser } from '../auth/auth.types';
 import { EmailService } from '../email/email.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { QuestionsService } from '../questions/questions.service';
+import { validateUploadedDocument } from '../storage/file-security';
+import { StorageService } from '../storage/storage.service';
+import type { DownloadDescriptor, MalwareScanStatus } from '../storage/storage.types';
 import type {
   CreateAssessmentInvitationDto,
   SaveCandidateAnswerDto,
   UpdateCandidateProfileDto,
   UploadResumeMetadataDto,
 } from './dto/candidate.dto';
+
+export interface UploadedBinaryFile {
+  originalname: string;
+  mimetype: string;
+  size: number;
+  buffer: Buffer;
+}
 
 const ALLOWED_RESUME_TYPES = new Set([
   'application/pdf',
@@ -47,6 +59,7 @@ export class CandidateService {
     private readonly questionsService: QuestionsService,
     private readonly auditService: AuditService,
     private readonly emailService: EmailService,
+    private readonly storageService: StorageService,
   ) {}
 
   // ==================== Candidate Profile ====================
@@ -101,6 +114,308 @@ export class CandidateService {
     return this.mapProfile(profile);
   }
 
+  async uploadResumeFile(
+    userId: string,
+    file: UploadedBinaryFile | undefined,
+  ): Promise<{
+    profile: CandidateProfileSummary;
+    file: {
+      id: string;
+      safeFileName: string;
+      contentType: string;
+      sizeBytes: number;
+      scanStatus: FileScanStatus;
+      quarantined: boolean;
+      scannedAt: string | null;
+      createdAt: string;
+    };
+    deduplicated: boolean;
+  }> {
+    if (!file || !file.buffer || file.buffer.length === 0) {
+      throw new BadRequestException('A PDF, DOC, or DOCX resume file is required');
+    }
+
+    const validated = validateUploadedDocument({
+      content: file.buffer,
+      fileName: file.originalname,
+      declaredMimeType: file.mimetype,
+    });
+    const sha256 = createHash('sha256').update(file.buffer).digest('hex');
+
+    // Duplicate upload handling: reuse an existing active clean file for the same candidate
+    const existingDuplicate = await this.prisma.storedFile.findFirst({
+      where: {
+        ownerId: userId,
+        namespace: 'resumes',
+        sha256,
+        deletedAt: null,
+        quarantined: false,
+        scanStatus: { in: [FileScanStatus.CLEAN, FileScanStatus.SKIPPED_DEV] },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (existingDuplicate) {
+      const profile = await this.prisma.candidateProfile.upsert({
+        where: { userId },
+        create: {
+          userId,
+          resumeFileId: existingDuplicate.id,
+          resumeUrl: '/api/v1/candidates/me/resume/download',
+        },
+        update: {
+          resumeFileId: existingDuplicate.id,
+          resumeUrl: '/api/v1/candidates/me/resume/download',
+        },
+      });
+
+      await this.auditService.record({
+        actorId: userId,
+        action: 'CANDIDATE_RESUME_DUPLICATE_REUSED',
+        entityType: 'StoredFile',
+        entityId: existingDuplicate.id,
+        metadata: {
+          sizeBytes: existingDuplicate.sizeBytes,
+          contentType: existingDuplicate.contentType,
+          scanStatus: existingDuplicate.scanStatus,
+        },
+      });
+
+      return {
+        profile: this.mapProfile(profile),
+        file: this.mapStoredFile(existingDuplicate),
+        deduplicated: true,
+      };
+    }
+
+    let stored;
+    try {
+      stored = await this.storageService.storePrivateDocument({
+        namespace: 'resumes',
+        ownerId: userId,
+        fileName: validated.safeFileName,
+        declaredMimeType: validated.verifiedMimeType,
+        content: file.buffer,
+      });
+    } catch (error) {
+      await this.auditService.record({
+        actorId: userId,
+        action:
+          error instanceof BadRequestException
+            ? 'CANDIDATE_RESUME_REJECTED_MALWARE'
+            : 'CANDIDATE_RESUME_SCAN_FAILED',
+        entityType: 'CandidateProfile',
+        entityId: userId,
+        metadata: {
+          safeFileName: validated.safeFileName,
+          contentType: validated.verifiedMimeType,
+          sizeBytes: file.buffer.length,
+        },
+      });
+      throw error;
+    }
+
+    const mappedScanStatus: FileScanStatus =
+      stored.scanStatus === 'CLEAN'
+        ? FileScanStatus.CLEAN
+        : stored.scanStatus === 'SKIPPED_DEV'
+          ? FileScanStatus.SKIPPED_DEV
+          : FileScanStatus.FAILED;
+
+    const now = new Date();
+    const { createdFile, updatedProfile, previousObjectKey } = await this.prisma.$transaction(
+      async (tx) => {
+        const previousProfile = await tx.candidateProfile.findUnique({
+          where: { userId },
+          include: { resumeFile: true },
+        });
+
+        const fileRecord = await tx.storedFile.create({
+          data: {
+            namespace: 'resumes',
+            ownerId: userId,
+            provider: stored.provider,
+            objectKey: stored.objectKey,
+            safeFileName: stored.safeFileName,
+            contentType: stored.contentType,
+            sizeBytes: stored.sizeBytes,
+            sha256: stored.sha256,
+            scanStatus: mappedScanStatus,
+            quarantined: false,
+            scannedAt: mappedScanStatus === FileScanStatus.CLEAN ? now : null,
+          },
+        });
+
+        const prof = await tx.candidateProfile.upsert({
+          where: { userId },
+          create: {
+            userId,
+            resumeFileId: fileRecord.id,
+            resumeUrl: '/api/v1/candidates/me/resume/download',
+          },
+          update: {
+            resumeFileId: fileRecord.id,
+            resumeUrl: '/api/v1/candidates/me/resume/download',
+          },
+        });
+
+        let oldKey: string | null = null;
+        if (
+          previousProfile?.resumeFile &&
+          previousProfile.resumeFile.id !== fileRecord.id &&
+          !previousProfile.resumeFile.deletedAt
+        ) {
+          await tx.storedFile.update({
+            where: { id: previousProfile.resumeFile.id },
+            data: { deletedAt: now },
+          });
+          oldKey = previousProfile.resumeFile.objectKey;
+        }
+
+        await this.auditService.record(
+          {
+            actorId: userId,
+            action: 'CANDIDATE_RESUME_UPLOADED',
+            entityType: 'StoredFile',
+            entityId: fileRecord.id,
+            metadata: {
+              provider: fileRecord.provider,
+              safeFileName: fileRecord.safeFileName,
+              contentType: fileRecord.contentType,
+              sizeBytes: fileRecord.sizeBytes,
+              scanStatus: fileRecord.scanStatus,
+            },
+          },
+          tx,
+        );
+
+        return { createdFile: fileRecord, updatedProfile: prof, previousObjectKey: oldKey };
+      },
+    );
+
+    if (previousObjectKey) {
+      await this.storageService.deletePrivateObject(previousObjectKey).catch(() => undefined);
+    }
+
+    return {
+      profile: this.mapProfile(updatedProfile),
+      file: this.mapStoredFile(createdFile),
+      deduplicated: false,
+    };
+  }
+
+  async getResumeStatus(userId: string) {
+    const profile = await this.prisma.candidateProfile.findUnique({
+      where: { userId },
+      include: { resumeFile: true },
+    });
+    if (!profile?.resumeFile || profile.resumeFile.deletedAt) {
+      return null;
+    }
+    return this.mapStoredFile(profile.resumeFile);
+  }
+
+  async downloadMyResume(userId: string): Promise<DownloadDescriptor> {
+    const profile = await this.prisma.candidateProfile.findUnique({
+      where: { userId },
+      include: { resumeFile: true },
+    });
+    const file = profile?.resumeFile;
+    if (!file || file.deletedAt) {
+      throw new NotFoundException('No uploaded resume file found');
+    }
+
+    const descriptor = await this.storageService.getDownloadDescriptor({
+      objectKey: file.objectKey,
+      safeFileName: file.safeFileName,
+      contentType: file.contentType,
+      scanStatus: file.scanStatus as MalwareScanStatus,
+    });
+
+    await this.auditService.record({
+      actorId: userId,
+      action: 'CANDIDATE_RESUME_DOWNLOADED',
+      entityType: 'StoredFile',
+      entityId: file.id,
+      metadata: { mode: descriptor.mode, contentType: file.contentType },
+    });
+
+    return descriptor;
+  }
+
+  async downloadCandidateResumeForOrg(
+    organizationId: string,
+    candidateId: string,
+    actorId: string,
+  ): Promise<DownloadDescriptor> {
+    // Enforce strict tenant isolation: org may only access resumes of candidates invited
+    // to or attempting one of this organization's assessments.
+    const candidateUser = await this.prisma.user.findUnique({
+      where: { id: candidateId },
+      select: { id: true, email: true },
+    });
+    if (!candidateUser) {
+      throw new NotFoundException('Candidate not found');
+    }
+
+    const [invitation, attempt] = await Promise.all([
+      this.prisma.assessmentInvitation.findFirst({
+        where: {
+          assessment: { organizationId },
+          OR: [{ candidateId }, { email: candidateUser.email }],
+        },
+        select: { id: true },
+      }),
+      this.prisma.assessmentAttempt.findFirst({
+        where: {
+          candidateId,
+          assessment: { organizationId },
+        },
+        select: { id: true },
+      }),
+    ]);
+
+    if (!invitation && !attempt) {
+      throw new ForbiddenException(
+        'Candidate does not belong to an assessment in this organization',
+      );
+    }
+
+    const profile = await this.prisma.candidateProfile.findUnique({
+      where: { userId: candidateId },
+      include: { resumeFile: true },
+    });
+    const file = profile?.resumeFile;
+    if (!file || file.deletedAt) {
+      throw new NotFoundException('Candidate has no uploaded resume file');
+    }
+
+    const descriptor = await this.storageService.getDownloadDescriptor({
+      objectKey: file.objectKey,
+      safeFileName: file.safeFileName,
+      contentType: file.contentType,
+      scanStatus: file.scanStatus as MalwareScanStatus,
+    });
+
+    await this.auditService.record({
+      organizationId,
+      actorId,
+      action: 'ORG_CANDIDATE_RESUME_DOWNLOADED',
+      entityType: 'StoredFile',
+      entityId: file.id,
+      metadata: {
+        candidateId,
+        mode: descriptor.mode,
+        contentType: file.contentType,
+      },
+    });
+
+    return descriptor;
+  }
+
+  /**
+   * @deprecated Use multipart binary upload (uploadResumeFile) via POST /candidates/me/resume.
+   */
   async recordResumeUpload(
     userId: string,
     dto: UploadResumeMetadataDto,
@@ -118,19 +433,82 @@ export class CandidateService {
       update: { resumeUrl: devResumePath },
     });
 
+    await this.auditService.record({
+      actorId: userId,
+      action: 'CANDIDATE_RESUME_METADATA_RECORDED',
+      entityType: 'CandidateProfile',
+      entityId: profile.id,
+      metadata: { safeFileName, contentType: dto.contentType, sizeBytes: dto.sizeBytes },
+    });
+
     return {
       profile: this.mapProfile(profile),
-      note: 'Development resume metadata adapter used; configure private S3/GCS storage for binary file uploads in production.',
+      note: 'Legacy metadata-only endpoint used; send multipart/form-data to POST /api/v1/candidates/me/resume for validated private storage.',
     };
   }
 
   async deleteResume(userId: string): Promise<CandidateProfileSummary> {
-    const profile = await this.prisma.candidateProfile.upsert({
+    const existingProfile = await this.prisma.candidateProfile.findUnique({
       where: { userId },
-      create: { userId, resumeUrl: null },
-      update: { resumeUrl: null },
+      include: { resumeFile: true },
     });
+
+    const objectKeyToDelete =
+      existingProfile?.resumeFile && !existingProfile.resumeFile.deletedAt
+        ? existingProfile.resumeFile.objectKey
+        : null;
+
+    const profile = await this.prisma.$transaction(async (tx) => {
+      if (existingProfile?.resumeFile && !existingProfile.resumeFile.deletedAt) {
+        await tx.storedFile.update({
+          where: { id: existingProfile.resumeFile.id },
+          data: { deletedAt: new Date() },
+        });
+        await this.auditService.record(
+          {
+            actorId: userId,
+            action: 'CANDIDATE_RESUME_DELETED',
+            entityType: 'StoredFile',
+            entityId: existingProfile.resumeFile.id,
+          },
+          tx,
+        );
+      }
+
+      return tx.candidateProfile.upsert({
+        where: { userId },
+        create: { userId, resumeUrl: null, resumeFileId: null },
+        update: { resumeUrl: null, resumeFileId: null },
+      });
+    });
+
+    if (objectKeyToDelete) {
+      await this.storageService.deletePrivateObject(objectKeyToDelete).catch(() => undefined);
+    }
+
     return this.mapProfile(profile);
+  }
+
+  private mapStoredFile(file: {
+    id: string;
+    safeFileName: string;
+    contentType: string;
+    sizeBytes: number;
+    scanStatus: FileScanStatus;
+    quarantined: boolean;
+    scannedAt: Date | null;
+    createdAt: Date;
+  }) {
+    return {
+      id: file.id,
+      safeFileName: file.safeFileName,
+      contentType: file.contentType,
+      sizeBytes: file.sizeBytes,
+      scanStatus: file.scanStatus,
+      quarantined: file.quarantined,
+      scannedAt: file.scannedAt?.toISOString() ?? null,
+      createdAt: file.createdAt.toISOString(),
+    };
   }
 
   // ==================== Assessment Invitations ====================

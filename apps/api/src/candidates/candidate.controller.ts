@@ -9,22 +9,27 @@ import {
   Patch,
   Post,
   Put,
+  Res,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { UserRole } from '@prisma/client';
+import type { Response } from 'express';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { OrgRoles } from '../organizations/decorators/org-roles.decorator';
 import { OrgMembershipGuard } from '../organizations/guards/org-membership.guard';
-import { CandidateService } from './candidate.service';
+import { buildContentDisposition, DEFAULT_MAX_UPLOAD_BYTES } from '../storage/file-security';
+import { CandidateService, type UploadedBinaryFile } from './candidate.service';
 import {
   CreateAssessmentInvitationDto,
   SaveCandidateAnswerDto,
   UpdateCandidateProfileDto,
-  UploadResumeMetadataDto,
 } from './dto/candidate.dto';
 
 @ApiTags('Candidate Portal')
@@ -51,18 +56,81 @@ export class CandidateController {
     return this.candidateService.updateProfile(user.id, dto);
   }
 
+  @Throttle({ default: { limit: 15, ttl: 60_000 } })
   @Post('candidates/me/resume')
-  @ApiOperation({ summary: 'Upload resume metadata (dev storage adapter)' })
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: DEFAULT_MAX_UPLOAD_BYTES },
+    }),
+  )
+  @ApiOperation({
+    summary: 'Upload private candidate resume (magic-byte validation + fail-closed malware scan)',
+  })
   async uploadResume(
     @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: UploadResumeMetadataDto,
+    @UploadedFile() file: UploadedBinaryFile | undefined,
   ) {
-    return this.candidateService.recordResumeUpload(user.id, dto);
+    return this.candidateService.uploadResumeFile(user.id, file);
+  }
+
+  @Get('candidates/me/resume/status')
+  @ApiOperation({ summary: 'Get current candidate resume file metadata and scan status' })
+  async getResumeStatus(@CurrentUser() user: AuthenticatedUser) {
+    return this.candidateService.getResumeStatus(user.id);
+  }
+
+  @Get('candidates/me/resume/download')
+  @ApiOperation({ summary: 'Download current candidate private resume (signed URL or authorized stream)' })
+  async downloadMyResume(
+    @CurrentUser() user: AuthenticatedUser,
+    @Res() res: Response,
+  ): Promise<void> {
+    const descriptor = await this.candidateService.downloadMyResume(user.id);
+    if (descriptor.mode === 'signed_url') {
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.status(HttpStatus.OK).json(descriptor);
+      return;
+    }
+    res.setHeader('Content-Type', descriptor.contentType);
+    res.setHeader('Content-Disposition', buildContentDisposition(descriptor.safeFileName));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.status(HttpStatus.OK).send(descriptor.content);
+  }
+
+  @UseGuards(OrgMembershipGuard)
+  @OrgRoles(UserRole.ORGANIZATION_ADMIN, UserRole.RECRUITER)
+  @Get('organizations/:id/candidates/:candidateId/resume/download')
+  @ApiOperation({
+    summary: 'Authorized tenant-scoped download of an invited candidate resume',
+  })
+  async downloadCandidateResumeForOrg(
+    @Param('id') organizationId: string,
+    @Param('candidateId') candidateId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Res() res: Response,
+  ): Promise<void> {
+    const descriptor = await this.candidateService.downloadCandidateResumeForOrg(
+      organizationId,
+      candidateId,
+      user.id,
+    );
+    if (descriptor.mode === 'signed_url') {
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.status(HttpStatus.OK).json(descriptor);
+      return;
+    }
+    res.setHeader('Content-Type', descriptor.contentType);
+    res.setHeader('Content-Disposition', buildContentDisposition(descriptor.safeFileName));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.status(HttpStatus.OK).send(descriptor.content);
   }
 
   @Delete('candidates/me/resume')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Remove resume reference from candidate profile' })
+  @ApiOperation({ summary: 'Soft-delete resume record and remove private stored object' })
   async deleteResume(@CurrentUser() user: AuthenticatedUser) {
     return this.candidateService.deleteResume(user.id);
   }

@@ -1,4 +1,11 @@
-export type MalwareScanStatus = 'CLEAN' | 'INFECTED' | 'ERROR' | 'SKIPPED_DEV';
+export type MalwareScanStatus =
+  | 'PENDING'
+  | 'SCANNING'
+  | 'CLEAN'
+  | 'INFECTED'
+  | 'FAILED'
+  | 'ERROR'
+  | 'SKIPPED_DEV';
 
 export interface MalwareScanResult {
   status: MalwareScanStatus;
@@ -14,7 +21,23 @@ export interface StoredObjectMetadata {
   contentType: string;
   scanStatus: MalwareScanStatus;
   safeFileName: string;
+  quarantined?: boolean;
 }
+
+export type DownloadDescriptor =
+  | {
+      mode: 'signed_url';
+      url: string;
+      expiresInSeconds: number;
+      safeFileName: string;
+      contentType: string;
+    }
+  | {
+      mode: 'stream';
+      content: Buffer;
+      safeFileName: string;
+      contentType: string;
+    };
 
 export interface StorageProvider {
   readonly name: 'local' | 's3';

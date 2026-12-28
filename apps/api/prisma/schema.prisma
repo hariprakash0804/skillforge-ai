@@ -84,6 +84,15 @@ enum EvaluationStatus {
   NEEDS_REVIEW
 }
 
+enum FileScanStatus {
+  PENDING
+  SCANNING
+  CLEAN
+  INFECTED
+  FAILED
+  SKIPPED_DEV
+}
+
 enum EvaluationJobStatus {
   QUEUED
   RUNNING
@@ -127,6 +136,7 @@ model User {
   refreshTokens      RefreshToken[]
   sentInvitations    OrganizationInvitation[] @relation("InvitedByUser")
   auditLogs          AuditLog[]               @relation("AuditActor")
+  storedFiles        StoredFile[]             @relation("UserStoredFiles")
   createdQuestions       Question[]               @relation("QuestionCreator")
   createdAssessments     Assessment[]             @relation("AssessmentCreator")
   candidateProfile       CandidateProfile?
@@ -173,6 +183,7 @@ model Organization {
   members     OrganizationMember[]
   invitations OrganizationInvitation[]
   auditLogs   AuditLog[]
+  storedFiles StoredFile[]             @relation("OrgStoredFiles")
   questions   Question[]
   assessments Assessment[]
 
@@ -378,11 +389,44 @@ model CandidateProfile {
   skills       Json     @default("[]")
   education    Json     @default("[]")
   experience   Json     @default("[]")
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
-  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resumeFile   StoredFile?  @relation("CandidateResumeFile", fields: [resumeFileId], references: [id], onDelete: SetNull)
+  resumeFileId String?      @map("resume_file_id") @db.Uuid
 
+  @@index([resumeFileId])
   @@map("candidate_profiles")
+}
+
+model StoredFile {
+  id                String             @id @default(uuid()) @db.Uuid
+  namespace         String
+  ownerId           String             @map("owner_id") @db.Uuid
+  organizationId    String?            @map("organization_id") @db.Uuid
+  provider          String
+  objectKey         String             @unique @map("object_key")
+  safeFileName      String             @map("safe_file_name")
+  contentType       String             @map("content_type")
+  sizeBytes         Int                @map("size_bytes")
+  sha256            String
+  scanStatus        FileScanStatus     @default(PENDING) @map("scan_status")
+  scanSignature     String?            @map("scan_signature")
+  scanError         String?            @map("scan_error")
+  quarantined       Boolean            @default(false)
+  scannedAt         DateTime?          @map("scanned_at")
+  deletedAt         DateTime?          @map("deleted_at")
+  createdAt         DateTime           @default(now()) @map("created_at")
+  updatedAt         DateTime           @updatedAt @map("updated_at")
+  owner             User               @relation("UserStoredFiles", fields: [ownerId], references: [id], onDelete: Cascade)
+  organization      Organization?      @relation("OrgStoredFiles", fields: [organizationId], references: [id], onDelete: Cascade)
+  candidateProfiles CandidateProfile[] @relation("CandidateResumeFile")
+
+  @@index([ownerId, namespace, deletedAt])
+  @@index([organizationId, namespace, deletedAt])
+  @@index([ownerId, sha256])
+  @@index([scanStatus])
+  @@map("stored_files")
 }
 
 model AssessmentInvitation {

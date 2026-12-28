@@ -1,5 +1,7 @@
 import {
   BadRequestException,
+  ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   ServiceUnavailableException,
@@ -14,7 +16,12 @@ import {
 } from './file-security';
 import { LocalStorageProvider } from './local-storage.provider';
 import { S3StorageProvider } from './s3-storage.provider';
-import type { StorageProvider, StoredObjectMetadata } from './storage.types';
+import type {
+  DownloadDescriptor,
+  MalwareScanStatus,
+  StorageProvider,
+  StoredObjectMetadata,
+} from './storage.types';
 
 @Injectable()
 export class StorageService {
@@ -104,6 +111,67 @@ export class StorageService {
       contentType: validated.verifiedMimeType,
       scanStatus: scanResult.status,
       safeFileName: validated.safeFileName,
+    };
+  }
+
+  isDownloadPermitted(scanStatus: MalwareScanStatus): boolean {
+    if (scanStatus === 'CLEAN') return true;
+    if (scanStatus === 'SKIPPED_DEV' && !this.scanner.isRequired()) return true;
+    return false;
+  }
+
+  assertDownloadPermitted(scanStatus: MalwareScanStatus): void {
+    if (this.isDownloadPermitted(scanStatus)) return;
+    if (scanStatus === 'INFECTED') {
+      throw new ForbiddenException('Download blocked: file failed malware inspection.');
+    }
+    if (scanStatus === 'PENDING' || scanStatus === 'SCANNING') {
+      throw new ConflictException('File is still awaiting malware scan completion.');
+    }
+    throw new ServiceUnavailableException(
+      'File download blocked until malware scanning succeeds.',
+    );
+  }
+
+  async getPrivateObject(objectKey: string): Promise<Buffer> {
+    return this.resolveProvider().getObject(objectKey);
+  }
+
+  async getDownloadDescriptor(params: {
+    objectKey: string;
+    safeFileName: string;
+    contentType: string;
+    scanStatus: MalwareScanStatus;
+    ttlSeconds?: number;
+  }): Promise<DownloadDescriptor> {
+    this.assertDownloadPermitted(params.scanStatus);
+    const provider = this.resolveProvider();
+    const ttlRaw = Number(this.configService.get<string>('S3_SIGNED_URL_TTL_SECONDS') ?? 300);
+    const defaultTtl = Number.isFinite(ttlRaw) && ttlRaw >= 60 && ttlRaw <= 900 ? ttlRaw : 300;
+    const expiresInSeconds = Math.min(Math.max(60, params.ttlSeconds ?? defaultTtl), 900);
+
+    const signedUrl = await provider.getSignedDownloadUrl(
+      params.objectKey,
+      params.safeFileName,
+      params.contentType,
+      expiresInSeconds,
+    );
+    if (signedUrl) {
+      return {
+        mode: 'signed_url',
+        url: signedUrl,
+        expiresInSeconds,
+        safeFileName: params.safeFileName,
+        contentType: params.contentType,
+      };
+    }
+
+    const content = await provider.getObject(params.objectKey);
+    return {
+      mode: 'stream',
+      content,
+      safeFileName: params.safeFileName,
+      contentType: params.contentType,
     };
   }
 
