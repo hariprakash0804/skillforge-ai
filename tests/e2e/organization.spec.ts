@@ -1,6 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import { expect, loginViaUi, test } from './fixtures/auth';
-import { cleanupByRunId, createE2ePrismaClient } from './fixtures/database';
+import { cleanupByRunId, createE2ePrismaClient, seedSyntheticUser } from './fixtures/database';
 import {
   createRunId,
   createSyntheticOrganization,
@@ -77,7 +77,8 @@ test.describe.serial('Stage 17.3 — Organization End-to-End Workflows', () => {
   test('2. invites recruiter, verifies membership management, and enforces RBAC boundaries', async ({
     api,
   }) => {
-    const recReg = await api.registerCandidate(recruiter);
+    await seedSyntheticUser(prisma, recruiter);
+    const recReg = await api.login(recruiter.email, recruiter.password);
     recruiterToken = recReg.accessToken;
 
     // Admin cannot invite SUPER_ADMIN
@@ -223,7 +224,8 @@ test.describe.serial('Stage 17.3 — Organization End-to-End Workflows', () => {
   test('4. invites candidate, reviews & overrides evaluation, checks analytics, and exports CSV', async ({
     api,
   }) => {
-    const candReg = await api.registerCandidate(candidate);
+    await seedSyntheticUser(prisma, candidate);
+    const candReg = await api.login(candidate.email, candidate.password);
     candidateToken = candReg.accessToken;
 
     const inviteRes = await api.post(

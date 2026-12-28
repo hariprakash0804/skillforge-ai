@@ -2,7 +2,7 @@ import { Algorithm, hash as argon2Hash } from '@node-rs/argon2';
 import type { PrismaClient } from '@prisma/client';
 import { UserRole, UserStatus } from '@prisma/client';
 import { expect, loginViaUi, test } from './fixtures/auth';
-import { cleanupByRunId, createE2ePrismaClient } from './fixtures/database';
+import { cleanupByRunId, createE2ePrismaClient, seedSyntheticUser } from './fixtures/database';
 import {
   createRunId,
   createSyntheticOrganization,
@@ -69,7 +69,8 @@ test.describe.serial('Stage 17.4 — Super Admin End-to-End Workflows', () => {
     orgAdminToken = orgReg.accessToken;
     organizationId = orgReg.organizationId!;
 
-    const candReg = await api.registerCandidate(candidate);
+    await seedSyntheticUser(prisma, candidate);
+    const candReg = await api.login(candidate.email, candidate.password);
     candidateToken = candReg.accessToken;
     candidateUserId = candReg.userId;
 

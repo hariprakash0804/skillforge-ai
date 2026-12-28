@@ -1,5 +1,40 @@
-import { PrismaClient } from '@prisma/client';
+import { Algorithm, hash as argon2Hash } from '@node-rs/argon2';
+import { PrismaClient, UserRole, UserStatus } from '@prisma/client';
 import { getValidatedE2eDatabaseUrl } from './env';
+
+export async function seedSyntheticUser(
+  prisma: PrismaClient,
+  input: {
+    name: string;
+    email: string;
+    password: string;
+    role?: UserRole;
+    isVerified?: boolean;
+  },
+): Promise<{ id: string; email: string }> {
+  getValidatedE2eDatabaseUrl();
+  const [firstName, ...rest] = input.name.trim().split(/\s+/);
+  const passwordHash = await argon2Hash(input.password, {
+    algorithm: Algorithm.Argon2id,
+    memoryCost: 16384,
+    timeCost: 1,
+    parallelism: 1,
+  });
+  const created = await prisma.user.create({
+    data: {
+      email: input.email.trim().toLowerCase(),
+      passwordHash,
+      firstName: firstName || 'E2E',
+      lastName: rest.join(' ') || 'User',
+      role: input.role ?? UserRole.CANDIDATE,
+      status: UserStatus.ACTIVE,
+      isVerified: input.isVerified ?? false,
+      isActive: true,
+    },
+    select: { id: true, email: true },
+  });
+  return created;
+}
 
 export interface TrackedE2eRecords {
   userIds: string[];

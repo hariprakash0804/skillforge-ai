@@ -289,19 +289,20 @@ export class AuthService {
       });
 
       if (!storedToken) {
-        throw new UnauthorizedException('Invalid or expired refresh token');
+        return { kind: 'invalid' as const };
       }
 
       const now = new Date();
 
-      // Reuse detection: presenting an already-revoked token revokes all user sessions
+      // Reuse detection: presenting an already-revoked token revokes all user sessions.
+      // IMPORTANT: Return a sentinel instead of throwing inside $transaction so PostgreSQL
+      // commits the revocation instead of rolling it back!
       if (storedToken.revokedAt) {
         await tx.refreshToken.updateMany({
           where: { userId: storedToken.userId, revokedAt: null },
           data: { revokedAt: now },
         });
-        this.logger.warn(`Refresh token reuse detected for userId=${storedToken.userId}`);
-        throw new UnauthorizedException('Refresh token reuse detected. All sessions revoked.');
+        return { kind: 'reuse' as const, userId: storedToken.userId };
       }
 
       // Atomically claim this token via conditional update so concurrent refreshes
@@ -316,19 +317,16 @@ export class AuthService {
           where: { userId: storedToken.userId, revokedAt: null },
           data: { revokedAt: now },
         });
-        this.logger.warn(
-          `Concurrent refresh token reuse detected for userId=${storedToken.userId}`,
-        );
-        throw new UnauthorizedException('Refresh token reuse detected. All sessions revoked.');
+        return { kind: 'concurrent_reuse' as const, userId: storedToken.userId };
       }
 
       if (storedToken.expiresAt <= now) {
-        throw new UnauthorizedException('Refresh token has expired');
+        return { kind: 'expired' as const };
       }
 
       const user = storedToken.user;
       if (user.deletedAt || !user.isActive || user.status !== UserStatus.ACTIVE) {
-        throw new UnauthorizedException('Account is not active');
+        return { kind: 'inactive' as const };
       }
 
       const issued = await this.issueTokens(user);
@@ -351,10 +349,29 @@ export class AuthService {
       });
 
       return {
+        kind: 'ok' as const,
         user,
         ...issued,
       };
     });
+
+    if (result.kind === 'invalid') {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+    if (result.kind === 'reuse') {
+      this.logger.warn(`Refresh token reuse detected for userId=${result.userId}`);
+      throw new UnauthorizedException('Refresh token reuse detected. All sessions revoked.');
+    }
+    if (result.kind === 'concurrent_reuse') {
+      this.logger.warn(`Concurrent refresh token reuse detected for userId=${result.userId}`);
+      throw new UnauthorizedException('Refresh token reuse detected. All sessions revoked.');
+    }
+    if (result.kind === 'expired') {
+      throw new UnauthorizedException('Refresh token has expired');
+    }
+    if (result.kind === 'inactive') {
+      throw new UnauthorizedException('Account is not active');
+    }
 
     return {
       response: {

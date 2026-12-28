@@ -44,9 +44,12 @@ Status legend:
 - [x] Candidate E2E workflow suite (Stage 17.2 — `tests/e2e/candidate.spec.ts`, `6/6` PASS vs disposable `skillforge_e2e_test`) — `IMPLEMENTED`, `LOCALLY TESTED`
 - [x] Organization E2E workflow suite (Stage 17.3 — `tests/e2e/organization.spec.ts`, `5/5` PASS vs disposable `skillforge_e2e_test`) — `IMPLEMENTED`, `LOCALLY TESTED`
 - [x] Super Admin E2E workflow suite (Stage 17.4 — `tests/e2e/admin.spec.ts`, `5/5` PASS vs disposable `skillforge_e2e_test`; also fixed P0 frontend double-refresh race bug!) — `IMPLEMENTED`, `LOCALLY TESTED`
-- [ ] Security & Multi-tenant & Integrity & Frontend Quality E2E suites (Stages 17.5–17.8)
-- [ ] GitHub Actions CI Playwright E2E job (Stage 17.9)
-- [ ] **Deliverables:** `docs/PHASE_17_TEST_PLAN.md` (done), `docs/PHASE_17_STAGE_1_INFRASTRUCTURE.md` (done), `docs/PHASE_17_E2E_TEST_REPORT.md` (pending Stage 17.10)
+- [x] Stage 17.5 Auth & Security E2E suite (`tests/e2e/auth-security.spec.ts`, `7/7` PASS; also fixed P0 refresh-token reuse rollback bug in `auth.service.ts`!) — `IMPLEMENTED`, `LOCALLY TESTED`
+- [x] Stage 17.6 Multi-tenant isolation E2E suite (`tests/e2e/multi-tenant-isolation.spec.ts`, `4/4` PASS — Org A vs Org B + IDOR + UI) — `IMPLEMENTED`, `LOCALLY TESTED`
+- [x] Stage 17.7 Assessment integrity E2E suite (`tests/e2e/assessment-integrity.spec.ts`, `4/4` PASS vs disposable `skillforge_e2e_test`) — `IMPLEMENTED`, `LOCALLY TESTED`
+- [x] Stage 17.8 Frontend Quality E2E suite (`tests/e2e/frontend-quality.spec.ts`, `5/5` PASS + screenshots) — `IMPLEMENTED`, `LOCALLY TESTED`
+- [x] GitHub Actions CI Playwright E2E + PostgreSQL integration job (Stage 17.9 — `.github/workflows/ci.yml`, isolated `postgres:16-alpine`, `skillforge_ci_test`) — `IMPLEMENTED` (pending push/run on GitHub Actions)
+- [x] **Deliverables:** `docs/PHASE_17_TEST_PLAN.md`, `docs/PHASE_17_STAGE_1_INFRASTRUCTURE.md`, `docs/PHASE_17_E2E_TEST_REPORT.md` (Phase 17 complete!)
 
 ## Phase 18 — Performance & Observability
 - [x] **18.1** k6 load test script exists (`infrastructure/load-tests/skillforge-k6.js`) — `IMPLEMENTED`

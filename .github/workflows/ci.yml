@@ -81,3 +81,132 @@ jobs:
 
       - name: Build Web Docker image
         run: docker build -f infrastructure/docker/web.Dockerfile -t skillforge-web:ci .
+
+  integration-and-e2e:
+    name: PostgreSQL Integration & Playwright E2E
+    runs-on: ubuntu-latest
+    needs: validate
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_ephemeral_test_password
+          POSTGRES_DB: skillforge_ci_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U ci_user -d skillforge_ci_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    env:
+      NODE_ENV: test
+      E2E_ENV: test
+      DATABASE_URL: postgresql://ci_user:ci_ephemeral_test_password@localhost:5432/skillforge_ci_test?schema=public
+      DIRECT_URL: postgresql://ci_user:ci_ephemeral_test_password@localhost:5432/skillforge_ci_test?schema=public
+      E2E_DATABASE_URL: postgresql://ci_user:ci_ephemeral_test_password@localhost:5432/skillforge_ci_test?schema=public
+      E2E_BASE_URL: http://localhost:3000
+      E2E_API_URL: http://localhost:4000/api/v1
+      NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
+      CORS_ORIGIN: http://localhost:3000
+      APP_PUBLIC_URL: http://localhost:3000
+      API_PORT: "4000"
+      PORT: "4000"
+      API_PREFIX: api/v1
+      EMAIL_PROVIDER: mock
+      STORAGE_PROVIDER: local
+      LOCAL_STORAGE_DIR: /tmp/skillforge-e2e-uploads
+      MALWARE_SCAN_REQUIRED: "false"
+      AI_PROVIDER: mock
+      JUDGE0_API_URL: ""
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build shared packages & generate Prisma client
+        run: |
+          npm run build --workspace=@skillforge/shared-types
+          npm run build --workspace=@skillforge/validation
+          npm run prisma:generate
+
+      - name: Apply migrations to isolated CI PostgreSQL database
+        run: npx --workspace=@skillforge/api prisma migrate deploy
+
+      - name: Run PostgreSQL integration tests
+        run: npx jest --config apps/api/jest.integration.config.json
+
+      - name: Build API and Web for E2E
+        run: |
+          npm run build:api
+          npm run build:web
+
+      - name: Install Playwright Chromium & system dependencies
+        run: npx playwright install --with-deps chromium
+
+      - name: Start API & Web servers and execute Playwright E2E suite
+        run: |
+          mkdir -p /tmp/skillforge-e2e-uploads
+          JWT_ACCESS_SECRET="$(openssl rand -hex 32)"
+          JWT_REFRESH_SECRET="$(openssl rand -hex 32)"
+          export JWT_ACCESS_SECRET JWT_REFRESH_SECRET
+
+          (cd apps/web && npx next start -p 3000 -H localhost) > /tmp/web-e2e.log 2>&1 &
+          WEB_PID=$!
+          API_PID=""
+
+          cleanup() {
+            kill "$API_PID" "$WEB_PID" 2>/dev/null || true
+            rm -rf /tmp/skillforge-e2e-uploads
+          }
+          trap cleanup EXIT
+
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost:3000/ > /dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl -sf http://localhost:3000/ > /dev/null
+
+          # Run each spec against a fresh API process so in-memory ThrottlerGuard
+          # stays 100% active at production limits without cross-spec 429 collisions.
+          for spec in tests/e2e/*.spec.ts; do
+            echo "=== Running $spec ==="
+            node apps/api/dist/main.js > /tmp/api-e2e.log 2>&1 &
+            API_PID=$!
+            for i in $(seq 1 60); do
+              if curl -sf http://localhost:4000/api/v1/health/ready > /dev/null; then
+                break
+              fi
+              sleep 1
+            done
+            curl -sf http://localhost:4000/api/v1/health/ready > /dev/null
+            npx playwright test "$spec" --workers=1
+            kill "$API_PID" 2>/dev/null || true
+            wait "$API_PID" 2>/dev/null || true
+            API_PID=""
+          done
+
+      - name: Upload Playwright report & failure traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-artifacts
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
