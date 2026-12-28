@@ -1,9 +1,11 @@
-import { ServiceUnavailableException } from '@nestjs/common';
+import { ArgumentsHost, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { HealthController } from '../health/health.controller';
 import { HealthService } from '../health/health.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import { AlertingService } from './alerting.service';
+import { ErrorTrackerService } from './error-tracker.service';
+import { GlobalExceptionFilter } from './global-exception.filter';
 import { MetricsService } from './metrics.service';
 import { redactSensitiveData } from './redaction';
 import { sanitizeRequestId } from './request-context.middleware';
@@ -97,5 +99,67 @@ describe('Phase 13 Stage 6 — Observability, Redaction, Alerts & Probes', () =>
     expect(prismaMock.checkConnection).not.toHaveBeenCalled();
 
     await expect(controller.readiness()).rejects.toThrow(ServiceUnavailableException);
+  });
+
+  it('tracks in-flight and slow requests safely without negative counts', () => {
+    const metrics = new MetricsService();
+    metrics.incrementInFlight();
+    metrics.decrementInFlight();
+    metrics.decrementInFlight();
+    metrics.recordRequest(200, 1250, '/api/v1/organizations/1/analytics/overview');
+
+    const snapshot = metrics.getSnapshot();
+    expect(snapshot.inFlightRequests).toBe(0);
+    expect(snapshot.slowRequestsOver1s).toBe(1);
+    expect(snapshot.totalRequests).toBe(1);
+  });
+
+  it('masks 500 internal errors while preserving 4xx messages in GlobalExceptionFilter', () => {
+    const logger = new StructuredLoggerService(makeConfig({ NODE_ENV: 'production' }));
+    const stderrSpy = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const stdoutSpy = jest.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const errorTracker = new ErrorTrackerService(makeConfig({ NODE_ENV: 'production' }), logger);
+    const captureSpy = jest.spyOn(errorTracker, 'captureException');
+    const filter = new GlobalExceptionFilter(logger, errorTracker);
+
+    const status = jest.fn().mockReturnThis();
+    const json = jest.fn();
+    const host = {
+      switchToHttp: () => ({
+        getResponse: () => ({ headersSent: false, status, json }),
+        getRequest: () => ({
+          method: 'GET',
+          originalUrl: '/api/v1/test',
+          requestId: 'req-test-1',
+          correlationId: 'corr-test-1',
+        }),
+      }),
+    } as unknown as ArgumentsHost;
+
+    filter.catch(new Error('postgresql://admin:secret@host/db leaked detail'), host);
+    expect(status).toHaveBeenCalledWith(500);
+    expect(json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        statusCode: 500,
+        message: 'Internal server error',
+        requestId: 'req-test-1',
+      }),
+    );
+    expect(captureSpy).toHaveBeenCalledTimes(1);
+
+    status.mockClear();
+    json.mockClear();
+    filter.catch(new BadRequestException('Invalid payload'), host);
+    expect(status).toHaveBeenCalledWith(400);
+    expect(json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        statusCode: 400,
+        message: 'Invalid payload',
+        requestId: 'req-test-1',
+      }),
+    );
+
+    stderrSpy.mockRestore();
+    stdoutSpy.mockRestore();
   });
 });

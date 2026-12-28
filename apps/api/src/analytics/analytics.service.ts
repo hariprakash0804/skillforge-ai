@@ -11,6 +11,7 @@ export class AnalyticsService {
     const safeDays = Math.min(365, Math.max(1, days));
     const since = new Date(Date.now() - safeDays * 24 * 60 * 60 * 1000);
 
+    const maxEvalSample = 1000;
     const [
       totalAssessments,
       totalInvited,
@@ -44,7 +45,8 @@ export class AnalyticsService {
           passed: true,
           createdAt: true,
         },
-        take: 1000,
+        orderBy: { createdAt: 'desc' },
+        take: maxEvalSample,
       }),
       this.prisma.aiUsageLog.count({
         where: { organizationId, createdAt: { gte: since } },
@@ -100,10 +102,19 @@ export class AnalyticsService {
       ],
       scoreDistribution: buckets,
       aiRequests,
+      sampleLimited: evaluations.length >= maxEvalSample,
     };
   }
 
   async exportOrganizationEvaluationsCsv(organizationId: string): Promise<string> {
+    const result = await this.exportOrganizationEvaluationsCsvWithMeta(organizationId);
+    return result.csv;
+  }
+
+  async exportOrganizationEvaluationsCsvWithMeta(
+    organizationId: string,
+  ): Promise<{ csv: string; rowCount: number; truncated: boolean }> {
+    const maxRows = 5000;
     const evaluations = await this.prisma.evaluation.findMany({
       where: { attempt: { assessment: { organizationId } } },
       include: {
@@ -115,8 +126,11 @@ export class AnalyticsService {
         },
       },
       orderBy: { createdAt: 'desc' },
-      take: 5000,
+      take: maxRows + 1,
     });
+
+    const truncated = evaluations.length > maxRows;
+    const page = truncated ? evaluations.slice(0, maxRows) : evaluations;
 
     const headers = [
       'Evaluation ID',
@@ -131,7 +145,7 @@ export class AnalyticsService {
       'Created At',
     ];
 
-    const rows = evaluations.map((e) => [
+    const rows = page.map((e) => [
       e.id,
       e.attempt.assessment.title,
       `${e.attempt.candidate.firstName} ${e.attempt.candidate.lastName}`.trim(),
@@ -144,7 +158,11 @@ export class AnalyticsService {
       e.createdAt.toISOString(),
     ]);
 
-    return buildCsv(headers, rows);
+    return {
+      csv: buildCsv(headers, rows),
+      rowCount: page.length,
+      truncated,
+    };
   }
 
   async getCandidateAnalytics(userId: string) {

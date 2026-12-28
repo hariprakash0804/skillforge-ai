@@ -1,22 +1,10 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { Award, BarChart3, CheckCircle2, ClipboardList, Download, Users } from 'lucide-react';
 import { useState } from 'react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Legend,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { OrgShell } from '@/components/shared/org-shell';
 import { Button } from '@/components/ui/button';
 import { KpiCard } from '@/components/ui/card';
@@ -25,7 +13,19 @@ import { Select } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { downloadAuthenticatedCsv, getOrgAnalytics } from '@/services/analytics';
 
-const PIE_COLORS = ['#22C55E', '#EF4444', '#F59E0B'];
+const OrgScoreDistributionChart = dynamic(
+  () =>
+    import('@/components/analytics/org-analytics-charts').then(
+      (mod) => mod.OrgScoreDistributionChart,
+    ),
+  { ssr: false, loading: () => <LoadingSkeleton className="mt-4 h-64" /> },
+);
+
+const OrgPassFailChart = dynamic(
+  () =>
+    import('@/components/analytics/org-analytics-charts').then((mod) => mod.OrgPassFailChart),
+  { ssr: false, loading: () => <LoadingSkeleton className="mt-4 h-64" /> },
+);
 
 export default function OrgAnalyticsPage() {
   const { id } = useParams<{ id: string }>();
@@ -125,17 +125,7 @@ export default function OrgAnalyticsPage() {
                   />
                 </div>
               ) : (
-                <div className="mt-4 h-64">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={query.data.scoreDistribution}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
-                      <XAxis dataKey="range" fontSize={12} stroke="#94A3B8" />
-                      <YAxis allowDecimals={false} fontSize={12} stroke="#94A3B8" />
-                      <Tooltip />
-                      <Bar dataKey="count" fill="#7C5CFF" radius={[6, 6, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
+                <OrgScoreDistributionChart data={query.data.scoreDistribution} />
               )}
             </div>
 
@@ -149,28 +139,7 @@ export default function OrgAnalyticsPage() {
                   />
                 </div>
               ) : (
-                <div className="mt-4 h-64">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={query.data.passFail}
-                        dataKey="value"
-                        nameKey="name"
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={48}
-                        outerRadius={82}
-                        paddingAngle={3}
-                      >
-                        {query.data.passFail.map((_, idx) => (
-                          <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
-                        ))}
-                      </Pie>
-                      <Legend />
-                      <Tooltip />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
+                <OrgPassFailChart data={query.data.passFail} />
               )}
             </div>
           </div>

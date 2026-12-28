@@ -4,8 +4,10 @@ import {
   Header,
   Param,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { UserRole } from '@prisma/client';
@@ -44,8 +46,14 @@ export class AnalyticsController {
   @Header('Content-Type', 'text/csv; charset=utf-8')
   @Header('Content-Disposition', 'attachment; filename="evaluations-report.csv"')
   @ApiOperation({ summary: 'Export organization evaluation summaries as CSV' })
-  async exportOrgEvaluations(@Param('id') organizationId: string): Promise<string> {
-    return this.analyticsService.exportOrganizationEvaluationsCsv(organizationId);
+  async exportOrgEvaluations(
+    @Param('id') organizationId: string,
+    @Res({ passthrough: true }) res?: Response,
+  ): Promise<string> {
+    const result = await this.analyticsService.exportOrganizationEvaluationsCsvWithMeta(organizationId);
+    res?.setHeader('X-Export-Row-Count', String(result.rowCount));
+    res?.setHeader('X-Export-Truncated', result.truncated ? 'true' : 'false');
+    return result.csv;
   }
 
   @Get('candidates/me/analytics')

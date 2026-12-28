@@ -51,12 +51,20 @@ Status legend:
 - [x] GitHub Actions CI Playwright E2E + PostgreSQL integration job (Stage 17.9 — `.github/workflows/ci.yml`, isolated `postgres:16-alpine`, `skillforge_ci_test`) — `IMPLEMENTED` (pending push/run on GitHub Actions)
 - [x] **Deliverables:** `docs/PHASE_17_TEST_PLAN.md`, `docs/PHASE_17_STAGE_1_INFRASTRUCTURE.md`, `docs/PHASE_17_E2E_TEST_REPORT.md` (Phase 17 complete!)
 
-## Phase 18 — Performance & Observability
-- [x] **18.1** k6 load test script exists (`infrastructure/load-tests/skillforge-k6.js`) — `IMPLEMENTED`
-- [ ] **18.1** Execute k6 suite against staging (`k6` binary not installed locally) & record real p50/p95/p99 measurements — `NOT TESTED`
-- [x] **18.2** `ObservabilityModule` (JSON logger, secret redaction, request/correlation IDs, rolling metrics, alerting abstraction, `/health/live`, `/health/ready`) — `IMPLEMENTED`, `LOCALLY TESTED`
-- [ ] **18.2** Live external alert webhook / uptime monitor verification — `EXTERNAL INFRA REQUIRED`
-- [ ] **Deliverables:** `docs/PHASE_18_PERFORMANCE_REPORT.md`, `docs/PHASE_18_OBSERVABILITY_REPORT.md`
+## Phase 18 — Performance Engineering & Observability
+- [x] **18.1** Local sequential performance baseline probe (`11` endpoints, `0%` errors, real `p50`/`p95`/`p99`/`RPS`) — `IMPLEMENTED`, `LOCALLY TESTED`
+- [x] **18.2** Upgraded k6 load test suite (`10` scenarios, `4` profiles, remote free-tier safety abort guard) — `IMPLEMENTED`
+- [ ] **18.2** Execute k6 CLI suite against disposable local/CI stack (`k6` binary not installed locally) — `NOT TESTED`
+- [x] **18.3** Additive composite DB indexes (`20261228140000_add_performance_indexes`), `EXPLAIN ANALYZE` on `skillforge_e2e_test`, non-PII slow-query logging (`>= 500 ms`), CSV/analytics truncation flags — `IMPLEMENTED`, `LOCALLY TESTED`
+- [ ] **18.3** Apply migration `20261228140000_add_performance_indexes` to staging Neon DB (`DIRECT_URL`) — `PENDING`
+- [x] **18.4** `ObservabilityModule` (JSON logger, secret redaction, request/correlation IDs, `inFlightRequests`/`slowRequestsOver1s`), unique `EvaluationWorker` ID (`hostname + pid + uuid8`) — `IMPLEMENTED`, `LOCALLY TESTED`
+- [x] **18.5** `GlobalExceptionFilter` (`APP_FILTER`) + provider-independent `ErrorTrackerService` abstraction (safe `500` masking, redacted logging, optional webhook) — `IMPLEMENTED`, `LOCALLY TESTED`
+- [x] **18.6** Separated `/health/live` vs `/health/ready` (`503` on DB down) + enriched `GET /admin/monitoring` (`databaseLatencyMs`, `oldestQueuedJobAgeSeconds`, `httpMetrics`, `alerting`, `subsystems`, `memoryMb`) — `IMPLEMENTED`, `LOCALLY TESTED`
+- [x] **18.7** Alerting runbook (`ALERT_THRESHOLDS`, incident actions, rollback rules) — `IMPLEMENTED`
+- [ ] **18.7** Live external alert/error webhook & uptime monitor verification (`ALERT_WEBHOOK_URL`, `ERROR_TRACKING_WEBHOOK_URL`) — `EXTERNAL INFRA REQUIRED`
+- [x] **18.8** Dynamic-import Recharts code splitting (`/organizations/[id]/analytics`: `309 kB → 167 kB`, `/candidate/analytics`: `296 kB → 165 kB`) — `IMPLEMENTED`, `LOCALLY TESTED`
+- [ ] **18.8** Lighthouse / Core Web Vitals run (`lighthouse` binary not installed locally) — `NOT TESTED`
+- [x] **Deliverables:** `docs/PHASE_18_PERFORMANCE_BASELINE.md`, `docs/PHASE_18_K6_LOAD_TEST_REPORT.md`, `docs/PHASE_18_DATABASE_PERFORMANCE_REPORT.md`, `docs/PHASE_18_BACKEND_OBSERVABILITY.md`, `docs/PHASE_18_ERROR_TRACKING.md`, `docs/PHASE_18_HEALTH_MONITORING.md`, `docs/PHASE_18_ALERTING_RUNBOOK.md`, `docs/PHASE_18_FRONTEND_PERFORMANCE_REPORT.md`, `docs/PHASE_18_FINAL_REPORT.md` (Phase 18 complete locally!)
 
 ## Phase 19 — Final Security & Production Readiness
 - [ ] Live non-destructive verification of staging URLs (HTTPS, CORS, headers, `SameSite` cookies, `/health/live`, `/health/ready`)

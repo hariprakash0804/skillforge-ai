@@ -1,21 +1,21 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useQuery } from '@tanstack/react-query';
 import { Award, CheckCircle2, TrendingUp, Trophy } from 'lucide-react';
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { CandidateShell } from '@/components/shared/candidate-shell';
 import { KpiCard } from '@/components/ui/card';
 import { EmptyState, LoadingSkeleton } from '@/components/ui/empty-state';
 import { PageHeader } from '@/components/ui/page-header';
 import { getCandidateAnalytics } from '@/services/analytics';
+
+const CandidateScoreTrendChart = dynamic(
+  () =>
+    import('@/components/analytics/candidate-analytics-chart').then(
+      (mod) => mod.CandidateScoreTrendChart,
+    ),
+  { ssr: false, loading: () => <LoadingSkeleton className="mt-4 h-72" /> },
+);
 
 export default function CandidateAnalyticsPage() {
   const query = useQuery({
@@ -82,24 +82,7 @@ export default function CandidateAnalyticsPage() {
                 />
               </div>
             ) : (
-              <div className="mt-4 h-72">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={query.data.trend}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" />
-                    <XAxis dataKey="date" fontSize={12} stroke="#94A3B8" />
-                    <YAxis domain={[0, 100]} fontSize={12} stroke="#94A3B8" />
-                    <Tooltip />
-                    <Line
-                      type="monotone"
-                      dataKey="percentage"
-                      stroke="#7C5CFF"
-                      strokeWidth={2.5}
-                      dot={{ fill: '#38BDF8', r: 4, strokeWidth: 0 }}
-                      activeDot={{ fill: '#7C5CFF', r: 6 }}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
+              <CandidateScoreTrendChart data={query.data.trend} />
             )}
           </div>
         </div>

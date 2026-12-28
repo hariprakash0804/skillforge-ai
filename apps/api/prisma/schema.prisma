@@ -277,6 +277,7 @@ model AuditLog {
   @@index([actorId])
   @@index([entityType])
   @@index([createdAt])
+  @@index([organizationId, createdAt])
   @@map("audit_logs")
 }
 
@@ -368,6 +369,7 @@ model Assessment {
   @@index([organizationId])
   @@index([status])
   @@index([createdAt])
+  @@index([organizationId, status, createdAt])
   @@map("assessments")
 }
 
@@ -511,6 +513,8 @@ model AssessmentAttempt {
   @@index([candidateId])
   @@index([status])
   @@index([expiresAt])
+  @@index([assessmentId, startedAt])
+  @@index([candidateId, status])
   @@map("assessment_attempts")
 }
 
@@ -554,6 +558,7 @@ model Evaluation {
 
   @@index([status])
   @@index([createdAt])
+  @@index([status, createdAt])
   @@map("evaluations")
 }
 
@@ -601,6 +606,7 @@ model EvaluationJob {
   @@index([status])
   @@index([scheduledAt])
   @@index([leaseExpiresAt])
+  @@index([status, scheduledAt])
   @@map("evaluation_jobs")
 }
 
@@ -623,6 +629,7 @@ model AiUsageLog {
   @@index([userId])
   @@index([feature])
   @@index([createdAt])
+  @@index([organizationId, createdAt])
   @@map("ai_usage_logs")
 }
 

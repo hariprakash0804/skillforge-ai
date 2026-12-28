@@ -36,7 +36,18 @@ export function createRequestContextMiddleware(
     res.setHeader('x-request-id', requestId);
     res.setHeader('x-correlation-id', correlationId);
 
+    metrics.incrementInFlight();
+    let settled = false;
+    const settleInFlight = () => {
+      if (!settled) {
+        settled = true;
+        metrics.decrementInFlight();
+      }
+    };
+
+    res.on('close', settleInFlight);
     res.on('finish', () => {
+      settleInFlight();
       const durationMs = Date.now() - start;
       const routePath = (req.originalUrl || req.url || '/').split('?')[0];
       metrics.recordRequest(res.statusCode, durationMs, routePath);

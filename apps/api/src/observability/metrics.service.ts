@@ -3,6 +3,8 @@ import { Injectable } from '@nestjs/common';
 export interface MetricsSnapshot {
   windowStartedAt: string;
   totalRequests: number;
+  inFlightRequests: number;
+  slowRequestsOver1s: number;
   status4xx: number;
   status5xx: number;
   errorRate5xx: number;
@@ -27,6 +29,8 @@ const MAX_LATENCY_SAMPLES = 1000;
 export class MetricsService {
   private windowStartedAt = new Date().toISOString();
   private totalRequests = 0;
+  private inFlightRequests = 0;
+  private slowRequestsOver1s = 0;
   private status4xx = 0;
   private status5xx = 0;
   private latencies: number[] = [];
@@ -38,8 +42,21 @@ export class MetricsService {
     aiErrors: 0,
   };
 
+  incrementInFlight(): void {
+    this.inFlightRequests += 1;
+  }
+
+  decrementInFlight(): void {
+    if (this.inFlightRequests > 0) {
+      this.inFlightRequests -= 1;
+    }
+  }
+
   recordRequest(statusCode: number, durationMs: number, path: string): void {
     this.totalRequests += 1;
+    if (durationMs >= 1000) {
+      this.slowRequestsOver1s += 1;
+    }
     if (statusCode >= 500) {
       this.status5xx += 1;
     } else if (statusCode >= 400) {
@@ -72,6 +89,8 @@ export class MetricsService {
     return {
       windowStartedAt: this.windowStartedAt,
       totalRequests: this.totalRequests,
+      inFlightRequests: this.inFlightRequests,
+      slowRequestsOver1s: this.slowRequestsOver1s,
       status4xx: this.status4xx,
       status5xx: this.status5xx,
       errorRate5xx,
@@ -88,6 +107,8 @@ export class MetricsService {
   reset(): void {
     this.windowStartedAt = new Date().toISOString();
     this.totalRequests = 0;
+    this.inFlightRequests = 0;
+    this.slowRequestsOver1s = 0;
     this.status4xx = 0;
     this.status5xx = 0;
     this.latencies = [];

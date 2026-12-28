@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { hostname } from 'node:os';
 import { Injectable, Logger } from '@nestjs/common';
 import {
   AttemptStatus,
@@ -24,7 +26,7 @@ class StaleLeaseError extends Error {
 @Injectable()
 export class EvaluationWorker {
   private readonly logger = new Logger(EvaluationWorker.name);
-  private readonly workerId = `worker-${process.pid}`;
+  private readonly workerId = `worker-${hostname()}-${process.pid}-${randomUUID().slice(0, 8)}`;
 
   constructor(
     private readonly prisma: PrismaService,
