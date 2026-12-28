@@ -14,15 +14,16 @@ This document honestly lists every unverified external dependency, deferred upgr
 7. **PostgreSQL Backup/Restore Drill:** `pg_dump` / `pg_restore` scripts are implemented but untested live because PostgreSQL client binaries are absent on this Windows host.
 
 ## 2. Deployment & Configuration Follow-Ups
-8. **Pending Staging Migrations:** `20261228120000_add_stored_files`, `20261228130000_add_auth_action_tokens`, and `20261228140000_add_performance_indexes` are applied locally (`skillforge_e2e_test`) but still pending on Neon staging.
-9. **Cross-Site Refresh Cookie (`F-01`):** Live Render currently emits `SameSite=Lax` cookies while hosted on `onrender.com` separate from `vercel.app`. Configure Vercel `API_PROXY_TARGET` + `NEXT_PUBLIC_API_URL=/api/v1` (or custom domain) before beta login testing.
+8. **Pending Staging Migrations:** `20261228120000_add_stored_files`, `20261228130000_add_auth_action_tokens`, and `20261228140000_add_performance_indexes` are applied locally (`skillforge_e2e_test`) but still pending on Neon staging (local `.env` only targets `localhost/skillforge_ai` and has `DIRECT_URL` unset).
+9. **Cross-Site Refresh Cookie (`F-01`):** Verified live on `2026-12-28`: `GET https://skillforge-ai-omega-eight.vercel.app/api/v1/health/live` returned `HTTP 404` HTML (`x-request-id: NONE`), proving Vercel `API_PROXY_TARGET` is not yet configured. Render currently emits `SameSite=Lax` cookies while hosted separately on `onrender.com`. Set `API_PROXY_TARGET=https://skillforge-ai-4zq3.onrender.com` and `NEXT_PUBLIC_API_URL=/api/v1` on Vercel before beta login testing.
 10. **Free-Tier Cold Start & Cross-Region DB RTT:** Live probe measured Render↔Neon `SELECT 1` latency at `347 ms` and `2.3–3.3 s` response times; free-tier Render services also sleep when idle.
+11. **Live Staging Auth Flows (#1–#12):** `NOT VERIFIED` on staging until F-01 proxy, pending migrations, and SMTP (for reset/verify emails) are live.
 
 ## 3. Testing & Tooling Gaps
 11. **`k6` Load Tests & Lighthouse CLI:** Both binaries are absent locally (`NOT TESTED`); run via CI or after local installation.
 12. **High-Volume DB `EXPLAIN ANALYZE`:** Composite indexes were verified on a small local test dataset; re-run `EXPLAIN ANALYZE` at `10k+` rows before claiming large-scale latency SLAs.
 13. **E2E Burst Run vs. Per-Spec CI:** Active `ThrottlerGuard` throttled rapid back-to-back specs sharing one API process during local burst runs (`22/41` passed before restarting API per spec; `41/41` pass per-spec, matching `.github/workflows/ci.yml`).
-14. **Web `lint` Script Alignment:** `npm --workspace=@skillforge/web run lint` currently executes `tsc --noEmit`; ESLint runs during `next build` and passed cleanly.
+14. **Web `lint` Script Alignment:** `npm --workspace=@skillforge/web run lint` currently executes `tsc --noEmit`; dedicated ESLint script `npm --workspace=@skillforge/web run lint:eslint` (`next lint`) passed with `No ESLint warnings or errors` (note: Next.js warns `next lint` is deprecated in Next 16).
 
 ## 4. Deferred Dependency & Architecture Work
 15. **Production Dependency Semver-Major Upgrades:** `0` Critical, **`8` High** (`body-parser`, `multer`, `js-yaml`, `lodash`, `postcss`, `@nestjs/config`, `@nestjs/platform-express`, `@nestjs/swagger`), and **`6` Moderate** advisories remain pending planned upgrades to **NestJS 12** and **Next.js 16**.

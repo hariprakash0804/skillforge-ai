@@ -74,6 +74,7 @@ Status legend:
 - [ ] Resolve F-01 on Vercel (`API_PROXY_TARGET` + `NEXT_PUBLIC_API_URL=/api/v1`) and deploy 3 pending migrations on Neon (`DIRECT_URL`) — `PENDING OPERATOR ACTION`
 
 ## Phase 20 — Controlled Beta Launch
-- [ ] Synthetic beta demo data / seed verification
-- [ ] Onboarding, incident response, privacy/retention, and release documentation
-- [ ] **Deliverables:** `docs/BETA_LAUNCH_CHECKLIST.md`, `docs/ORGANIZATION_USER_GUIDE.md`, `docs/CANDIDATE_USER_GUIDE.md`, `docs/INCIDENT_RESPONSE_GUIDE.md`, `docs/PRIVACY_AND_DATA_RETENTION_REVIEW.md`, `docs/FINAL_PROJECT_COMPLETION_REPORT.md`
+- [x] Synthetic beta demo data / safe idempotent seed script (`apps/api/prisma/seed-beta-demo.ts`, verified `PROD_ABORT=true` + double-run idempotent on `skillforge_e2e_test`) — `IMPLEMENTED`, `LOCALLY TESTED`
+- [x] Onboarding, launch strategy, incident response, privacy/retention, feedback/metrics, checklist, and final report documentation — `COMPLETED`
+- [x] **Deliverables:** `docs/PHASE_20_BETA_LAUNCH_STRATEGY.md`, `docs/ORGANIZATION_USER_GUIDE.md`, `docs/CANDIDATE_USER_GUIDE.md`, `docs/PRIVACY_AND_DATA_RETENTION_REVIEW.md`, `docs/INCIDENT_RESPONSE_GUIDE.md`, `docs/BETA_FEEDBACK_AND_METRICS.md`, `docs/BETA_LAUNCH_CHECKLIST.md`, `docs/PHASE_20_FINAL_REPORT.md`
+- [ ] Operator completes F-01 Vercel proxy env vars, Neon staging migrations (`120000`, `130000`, `140000`), `TRUST_PROXY=true`, and live staging auth verification — `BLOCKED / OPERATOR ACTION REQUIRED`
