@@ -32,19 +32,21 @@ Status legend:
 - [ ] **16.1** Test password reset and email verification against the staging database — `PENDING`
 - [ ] **16.1** Complete frontend reset-password and email-verification pages and test their complete flows — `PENDING`
 - [ ] **16.1** Live SMTP delivery verification in staging — `EXTERNAL INFRA REQUIRED`
-- [x] **16.2** Hardened Judge0 CE async polling adapter, limits, `enable_network: false`, hidden test confidentiality, worker lease fencing — `IMPLEMENTED`, `LOCALLY TESTED`
+- [x] **16.2** Hardened Judge0 CE async polling adapter, limits, `enable_network: false`, recursive hidden-test/token scrubbing, worker lease recovery & failure-path fencing — `IMPLEMENTED`, `LOCALLY TESTED` (`2/2` suites, `22/22` tests)
 - [ ] **16.2** Live isolated Judge0 CE sandbox deployment & staging verification (keep `BLOCKED` until deployed) — `EXTERNAL INFRA REQUIRED`
-- [x] **16.3** `AiModule` (`gemini`, `ollama`, `mock`), Zod output validation, retries, usage tracking, quotas — `IMPLEMENTED`, `LOCALLY TESTED`
-- [ ] **16.3** Live Gemini / Ollama staging verification & prompt-injection regression review — `EXTERNAL INFRA REQUIRED`
-- [x] **Deliverable:** `docs/PHASE_16_INTEGRATION_VERIFICATION.md` (Stage 16.1 recorded; Stages 16.2 & 16.3 pending)
+- [x] **16.3** `AiModule` (`gemini`, `ollama`, `mock`), `x-goog-api-key` header, Zod output validation, retry backoff, key redaction, prompt-injection stripping, mandatory human oversight — `IMPLEMENTED`, `LOCALLY TESTED` (`3/3` AI+eval suites, `31/31` tests)
+- [ ] **16.3** Optional: wire live LLM provider into `AiAnswerEvaluator.evaluateShortAnswer()` (currently rubric keyword-overlap fallback with mandatory `needsHumanReview: true`) — `PENDING`
+- [ ] **16.3** Live Gemini / Ollama staging verification — `EXTERNAL INFRA REQUIRED`
+- [x] **Deliverable:** `docs/PHASE_16_INTEGRATION_VERIFICATION.md` (Stages 16.1, 16.2, and 16.3 complete)
 
 ## Phase 17 — End-to-End Testing (Playwright)
-- [ ] Install & configure Playwright (`playwright.config.ts`)
-- [ ] Candidate E2E workflow suite (11 journeys)
-- [ ] Organization E2E workflow suite (12 journeys)
-- [ ] Super Admin E2E workflow suite (8 journeys)
-- [ ] Security E2E/API suite (RBAC, cross-tenant, IDOR, CSRF, token reuse, answer/test leakage, CSV formula injection, unauthorized file download)
-- [ ] **Deliverable:** `docs/PHASE_17_E2E_TEST_REPORT.md`
+- [x] Install & configure Playwright (`playwright.config.ts`, Chromium `161.0.8219.4`, `e2e*` scripts, isolated fixtures, synthetic PDF, updated `smoke.spec.ts` `5/5` PASS) — `IMPLEMENTED`, `LOCALLY TESTED`
+- [ ] Candidate E2E workflow suite (Stage 17.2)
+- [ ] Organization E2E workflow suite (Stage 17.3)
+- [ ] Super Admin E2E workflow suite (Stage 17.4)
+- [ ] Security & Multi-tenant & Integrity & Frontend Quality E2E suites (Stages 17.5–17.8)
+- [ ] GitHub Actions CI Playwright E2E job (Stage 17.9)
+- [ ] **Deliverables:** `docs/PHASE_17_TEST_PLAN.md` (done), `docs/PHASE_17_STAGE_1_INFRASTRUCTURE.md` (done), `docs/PHASE_17_E2E_TEST_REPORT.md` (pending Stage 17.10)
 
 ## Phase 18 — Performance & Observability
 - [x] **18.1** k6 load test script exists (`infrastructure/load-tests/skillforge-k6.js`) — `IMPLEMENTED`

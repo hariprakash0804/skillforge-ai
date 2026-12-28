@@ -69,8 +69,19 @@ export class AiService {
    * Wraps untrusted user-supplied text in explicit delimiters to resist prompt injection.
    */
   wrapUntrustedInput(label: string, value: string): string {
-    const sanitized = value.replace(/<\/?untrusted_[^>]+>/gi, '');
+    const sanitized = value
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+      .replace(/<\/?untrusted_[^>]+>/gi, '');
     return `<untrusted_${label}>\n${sanitized.slice(0, 4000)}\n</untrusted_${label}>`;
+  }
+
+  private sanitizeErrorMessage(err: unknown): string {
+    const raw = err instanceof Error ? err.message : 'AI request failed';
+    return raw
+      .replace(/([?&]key=)[^&\s]+/gi, '$1[REDACTED]')
+      .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED]')
+      .replace(/[\r\n]+/g, ' ')
+      .slice(0, 240);
   }
 
   async generateText(
@@ -109,6 +120,9 @@ export class AiService {
         return result;
       } catch (err) {
         lastError = err;
+        if (attempt === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
       }
     }
 
@@ -119,7 +133,7 @@ export class AiService {
       model: provider.model,
       feature: meta.feature,
       status: AiUsageStatus.FAILED,
-      errorMessage: lastError instanceof Error ? lastError.message : 'AI request failed',
+      errorMessage: this.sanitizeErrorMessage(lastError),
     });
 
     throw new BadGatewayException('AI provider failed to generate a response');
@@ -156,9 +170,11 @@ export class AiService {
 
     const validated = schema.safeParse(parsed);
     if (!validated.success) {
-      throw new BadGatewayException(
-        `AI provider returned invalid structured output: ${validated.error.message}`,
-      );
+      const summary = validated.error.issues
+        .slice(0, 5)
+        .map((issue) => `${issue.path.join('.') || 'root'}: ${issue.message}`)
+        .join('; ');
+      throw new BadGatewayException(`AI provider returned invalid structured output: ${summary}`);
     }
 
     return {
@@ -355,6 +371,7 @@ export class AiService {
     return {
       provider: llm.provider,
       model: llm.model,
+      requiresHumanReview: true,
       generatedAt: new Date().toISOString(),
       confidence: llm.data.confidence,
       evidence,

@@ -1,7 +1,7 @@
 # SkillForge AI — Phase 16: Live Integration Verification
 
 **Date:** 2026-12-28  
-**Current Completed Stage:** **Stage 16.1 (Email)** — stopping for review before Stage 16.2 (Judge0) and Stage 16.3 (AI).
+**Current Completed Stage:** **Phase 16 Complete (Stages 16.1 Email, 16.2 Judge0, 16.3 AI — all local code/tests verified; live external providers recorded honestly as `NOT TESTED`).**
 
 > **Integrity Notice:** Do **not** claim live SMTP, Judge0, or live LLM success without actual external service verification. All checks requiring external credentials or live services are recorded honestly as **`NOT TESTED`**.
 
@@ -61,11 +61,65 @@ Use a free-tier SMTP provider (e.g., Brevo or Resend SMTP) or local Mailpit (`ax
 
 ---
 
-## Stage 16.2 — Judge0 Sandbox (Pending Next)
-Status: **NOT STARTED IN PHASE 16** (hardened adapter already exists from Phase 13 Stage 3; coding execution remains safely **`BLOCKED`** until an isolated Judge0 host is provisioned).
+## Stage 16.2 — Judge0 CE Sandbox Audit & Verification
 
-## Stage 16.3 — AI Providers (Pending After Stage 16.2)
-Status: **NOT STARTED IN PHASE 16** (`gemini`, `ollama`, `mock` adapters already exist from Phase 7/7.1; full Phase 16 review pending).
+### Audit Findings & Hardening Applied
+1. **No in-process code execution (`PASS`):** Regex scan across `apps/api/src/evaluation/*.ts` confirmed **0** occurrences of `child_process`, `exec(`, `spawn(`, `eval(`, `new Function`, or `vm.run`.
+2. **Sandbox isolation & resource limits (`PASS` — mocked unit verification):**
+   - `CodingEvaluationService` submits asynchronously (`wait=false`), enforces `enable_network: false`, `cpu_time_limit` (`0.5–10s`), `wall_time_limit` (`≤15s`), `memory_limit` (`32–512 MB`), `max_processes_and_or_threads: 64`, and a `100 KB` source-code ceiling.
+   - Cached `GET /languages` availability check rejects unsupported languages before executing.
+   - Reference blueprint [judge0-compose.yml.example](file:///d:/skillforge-ai/infrastructure/docker/judge0-compose.yml.example) uses an isolated `internal: true` bridge network, dedicated Postgres/Redis, CPU/memory limits, and `127.0.0.1:2358` binding.
+3. **Hardening added in Stage 16.2:**
+   - **Recursive candidate sanitization** ([evaluation.service.ts](file:///d:/skillforge-ai/apps/api/src/evaluation/evaluation.service.ts#L470-L501)): upgraded `sanitizeExecutionDetails()` from top-level-only filtering to recursive, case-insensitive scrubbing across nested objects/arrays (`input`, `expectedOutput`, `expected_output`, `stdin`, `stdout`, `stderr`, `compile_output`, `compileOutput`, `token`, `apiKey`, `authToken`, `authorization`, `secret`, `password`, `testCases`, `hiddenTestCases`).
+   - **Stale-worker failure-path fencing** ([evaluation-worker.service.ts](file:///d:/skillforge-ai/apps/api/src/evaluation/evaluation-worker.service.ts#L358-L388)): the `catch` block now verifies `lockedBy === workerId` via `evaluationJob.updateMany` **before** setting `evaluation.status = FAILED`, preventing a timed-out worker from clobbering a recovered worker's state.
+4. **Architectural note (intentional security design):** `EvaluationWorker` loads `q.testCases` from PostgreSQL server-side rather than from the candidate-facing `AssessmentAttempt.snapshot`, ensuring hidden test cases never enter candidate-accessible snapshots.
+5. **Fail-safe BLOCKED status (`PASS`):** Local `apps/api/.env` has zero `JUDGE0_*` variables configured; coding evaluations safely return `EvaluationStatus.BLOCKED`, `needsHumanReview: true`, and `passed: null` (never falsely passing or failing a candidate).
+
+### Stage 16.2 Verification Matrix
+
+| Check | Status | Evidence |
+| :--- | :---: | :--- |
+| Unsafe in-process exec scan (`apps/api/src/evaluation/*.ts`) | **PASS** | `0` matches |
+| Async submit (`wait=false`), polling, `enable_network: false`, limits, `X-Auth-Token` | **PASS** | `coding-evaluation.spec.ts` |
+| Compile errors (early exit + `/box/` path sanitization), runtime errors, TLE | **PASS** | `coding-evaluation.spec.ts` |
+| Unsupported languages (local & remote), >100 KB source, HTTP `429`/`503` retries, poll timeout, invalid token | **PASS** | `coding-evaluation.spec.ts` |
+| Hidden test-case confidentiality & recursive nested key scrubbing | **PASS** | `coding-evaluation.spec.ts` + new test in `evaluation.spec.ts` |
+| Worker lease claim, recovery, dead-lettering, completion & failure-path fencing | **PASS** | `evaluation.spec.ts` (new stale-worker failure test) |
+| API `tsc --noEmit`, `src/evaluation` Jest (`2/2` suites, `22/22` tests), `nest build` | **PASS** | Exit `0` |
+| Live isolated Judge0 CE sandbox execution (`javascript`, `typescript`, `python`, `java`, `c`, `cpp`) | **NOT TESTED** | `JUDGE0_API_URL` unconfigured; keep coding execution **`BLOCKED`** until an isolated Judge0 host is provisioned |
+| Zero-cost note | **INFO** | Render free tier cannot safely host privileged Judge0 CE (`privileged: true`, 4–6 GB RAM); use an isolated self-hosted VPS/free-tier VM or keep coding execution explicitly `BLOCKED` |
+
+---
+
+## Stage 16.3 — AI Provider Audit & Verification
+
+### Audit Findings & Hardening Applied
+1. **Provider architecture (`PASS`):**
+   - `AiProviderFactory` selects between `GeminiAiProvider`, `OllamaAiProvider`, and deterministic `MockAiProvider` via `AI_PROVIDER` (defaults to `mock`, zero mandatory paid APIs).
+   - All three generative features (`generateQuestions()`, `generateAssessment()`, `analyzePerformance()`) invoke `provider.generate()` in JSON mode, validate output with **Zod schemas**, enforce per-organization daily quotas (`AiUsageService.enforceQuota()`), record usage in `AiUsageLog`, and mark outputs as drafts / requiring human review (`isDraft: true`, `requiresHumanReview: true`).
+2. **Hardening applied in Stage 16.3:**
+   - **Gemini API key moved out of URL query string** ([gemini-ai.provider.ts](file:///d:/skillforge-ai/apps/api/src/ai/providers/gemini-ai.provider.ts#L28-L35)): now sent in the `x-goog-api-key` header instead of `?key=...` to prevent key leakage in proxy/access logs.
+   - **Prompt injection & error sanitization** ([ai.service.ts](file:///d:/skillforge-ai/apps/api/src/ai/ai.service.ts#L69-L170)): stripped ASCII control chars alongside `</?untrusted_*>` delimiters inside `wrapUntrustedInput()`; added `sanitizeErrorMessage()` redacting `?key=` and `AIza...` fragments before writing `AiUsageLog.errorMessage`; replaced raw Zod dump with concise `path: message` summary (max 5 issues).
+   - **Retry backoff:** Added `150 ms` backoff delay before retrying a failed `provider.generate()` call.
+   - **Explicit human oversight on analytics & short-answer grading:** Added `requiresHumanReview: true` to `analyzePerformance()` return payload, and updated [ai-answer-evaluator.service.ts](file:///d:/skillforge-ai/apps/api/src/evaluation/ai-answer-evaluator.service.ts#L39-L54) so **every non-empty short answer** scored by the rubric-overlap assistant unconditionally sets `needsHumanReview: true` and labels its rationale `[AI-RUBRIC-ASSIST/<provider>]`.
+3. **Remaining mock-only evaluation logic documented honestly:**
+   - **`AiAnswerEvaluator.evaluateShortAnswer()`** does **not** yet call `AiProviderFactory` / live Gemini or Ollama — it uses deterministic reference-term keyword overlap (`[AI-RUBRIC-ASSIST/<provider>]`) with mandatory `needsHumanReview: true`. Objective questions (MCQ single/multiple, true/false, exact short-answer) remain strictly deterministic (`ObjectiveGrader`).
+
+### Stage 16.3 Verification Matrix
+
+| Check | Status | Evidence |
+| :--- | :---: | :--- |
+| `AiProviderFactory` (`gemini`, `ollama`, `mock`) | **PASS** | `ai.spec.ts` |
+| Structured JSON + Zod validation + malformed JSON rejection | **PASS** | `ai.spec.ts` |
+| Quota enforcement before calling provider | **PASS** | `ai.spec.ts` |
+| Retry with backoff & API-key redaction in `AiUsageLog.errorMessage` | **PASS** | New test in `ai.spec.ts` |
+| Prompt injection delimiter + control-char stripping | **PASS** | New test in `ai.spec.ts` |
+| Gemini `x-goog-api-key` header (no key in URL) | **PASS** | `gemini-ai.provider.ts` |
+| Human review flags (`isDraft: true`, `requiresHumanReview: true`, `needsHumanReview: true`) | **PASS** | `ai.service.ts`, `ai-answer-evaluator.service.ts`, `ai.spec.ts` |
+| API `tsc --noEmit`, `src/ai` + `src/evaluation` Jest (`3/3` suites, `31/31` tests), `nest build` | **PASS** | Exit `0` |
+| Live Gemini API request (`GEMINI_API_KEY`) | **NOT TESTED** | `GEMINI_API_KEY` not configured in local `apps/api/.env` |
+| Live Ollama local inference (`OLLAMA_BASE_URL`) | **NOT TESTED** | No local Ollama server verified running in this session |
+| Live LLM short-answer evaluation wiring inside `AiAnswerEvaluator` | **NOT IMPLEMENTED** | Currently rubric keyword-overlap fallback with mandatory human review |
 
 ---
 

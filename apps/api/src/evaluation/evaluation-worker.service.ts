@@ -358,15 +358,10 @@ export class EvaluationWorker {
       const message = error instanceof Error ? error.message : 'Evaluation failed';
       this.logger.error(`Evaluation ${evaluationId} failed: ${message}`);
 
-      await this.prisma.evaluation.update({
-        where: { id: evaluationId },
-        data: { status: EvaluationStatus.FAILED, errorMessage: 'Evaluation processing failed' },
-      });
-
       if (jobId) {
         const job = await this.prisma.evaluationJob.findUnique({ where: { id: jobId } });
         const deadLetter = job ? job.attempts >= job.maxAttempts : true;
-        await this.prisma.evaluationJob.updateMany({
+        const release = await this.prisma.evaluationJob.updateMany({
           where: {
             id: jobId,
             status: EvaluationJobStatus.RUNNING,
@@ -380,7 +375,18 @@ export class EvaluationWorker {
             errorMessage: 'Evaluation processing failed',
           },
         });
+        if (release.count === 0) {
+          this.logger.warn(
+            `Worker ${this.workerId} no longer owns job ${jobId}; skipping failure status overwrite`,
+          );
+          return;
+        }
       }
+
+      await this.prisma.evaluation.update({
+        where: { id: evaluationId },
+        data: { status: EvaluationStatus.FAILED, errorMessage: 'Evaluation processing failed' },
+      });
     }
   }
 }

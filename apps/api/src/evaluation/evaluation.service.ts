@@ -469,23 +469,36 @@ export class EvaluationService {
     // Defense-in-depth: strip any sensitive or internal execution fields for candidates
     const blockedKeys = new Set([
       'input',
-      'expectedOutput',
+      'expectedoutput',
       'expected_output',
       'stdin',
       'stdout',
       'stderr',
       'compile_output',
+      'compileoutput',
       'token',
-      'apiKey',
-      'authToken',
+      'apikey',
+      'authtoken',
+      'authorization',
+      'secret',
+      'password',
+      'testcases',
+      'hiddentestcases',
     ]);
-    const sanitized: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(details)) {
-      if (!blockedKeys.has(key)) {
-        sanitized[key] = value;
+    const scrub = (value: unknown): unknown => {
+      if (Array.isArray(value)) return value.map((item) => scrub(item));
+      if (value && typeof value === 'object') {
+        const clean: Record<string, unknown> = {};
+        for (const [key, entry] of Object.entries(value)) {
+          if (!blockedKeys.has(key.toLowerCase())) {
+            clean[key] = scrub(entry);
+          }
+        }
+        return clean;
       }
-    }
-    return sanitized;
+      return value;
+    };
+    return scrub(details) as Record<string, unknown>;
   }
 
   private mapEvaluation(

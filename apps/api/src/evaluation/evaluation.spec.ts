@@ -4,6 +4,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { AiAnswerEvaluator } from './ai-answer-evaluator.service';
 import { CodingEvaluationService } from './coding-evaluation.service';
 import { EvaluationWorker } from './evaluation-worker.service';
+import { EvaluationService } from './evaluation.service';
 import { ObjectiveGrader } from './objective-grader.service';
 import { ScoreAggregator } from './score-aggregator.service';
 
@@ -236,6 +237,106 @@ describe('Phase 6 Evaluation Engine', () => {
 
     // Only the initial PROCESSING update happened; never persisted final results or FAILED status
     expect(upsertMock).not.toHaveBeenCalled();
+    expect(evalUpdateMock).toHaveBeenCalledTimes(1);
+    expect(evalUpdateMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: EvaluationStatus.PROCESSING }),
+      }),
+    );
+  });
+
+  it('recursively strips nested hidden test cases, tokens, and secrets from candidate executionDetails', () => {
+    const svc = new EvaluationService(
+      {} as never,
+      {} as never,
+      new ScoreAggregator(),
+      {} as never,
+    );
+    const sanitized = (
+      svc as unknown as {
+        sanitizeExecutionDetails: (
+          d: Record<string, unknown> | null,
+          includeOrg: boolean,
+        ) => Record<string, unknown> | null;
+      }
+    ).sanitizeExecutionDetails(
+      {
+        provider: 'judge0',
+        passedCount: 1,
+        nested: {
+          expectedOutput: 'TOP_SECRET',
+          authToken: 'TOKEN_LEAK',
+          hiddenTestCases: [{ input: 'X' }],
+          visibleCount: 1,
+        },
+        items: [{ compileOutput: 'RAW_ERR', status: 'ok' }],
+      },
+      false,
+    );
+
+    const text = JSON.stringify(sanitized);
+    expect(text).toContain('judge0');
+    expect(text).toContain('"visibleCount":1');
+    expect(text).not.toContain('TOP_SECRET');
+    expect(text).not.toContain('TOKEN_LEAK');
+    expect(text).not.toContain('hiddenTestCases');
+    expect(text).not.toContain('RAW_ERR');
+  });
+
+  it('does not overwrite Evaluation status to FAILED if worker lost lease before error handler ran', async () => {
+    const evalUpdateMock = jest.fn().mockResolvedValue({});
+    const jobUpdateManyMock = jest
+      .fn()
+      .mockResolvedValueOnce({ count: 1 }) // claim succeeds
+      .mockResolvedValueOnce({ count: 0 }); // lease already lost on catch-block release
+
+    const prismaMock = {
+      evaluationJob: {
+        updateMany: jobUpdateManyMock,
+        findUnique: jest.fn().mockResolvedValue({ id: 'job-1', attempts: 1, maxAttempts: 3 }),
+      },
+      evaluation: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'eval-1',
+          attemptId: 'att-1',
+          attempt: {
+            answers: [],
+            assessment: {
+              passingMarks: 5,
+              questions: [
+                {
+                  questionId: 'q-1',
+                  marksOverride: null,
+                  question: {
+                    id: 'q-1',
+                    type: 'MCQ_SINGLE',
+                    marks: 10,
+                    negativeMarks: 0,
+                    answerKey: null,
+                    testCases: [],
+                  },
+                },
+              ],
+            },
+          },
+        }),
+        update: evalUpdateMock,
+      },
+      $transaction: jest.fn().mockRejectedValue(new Error('DB transient disconnect')),
+    };
+
+    const config = { get: jest.fn(() => undefined) } as unknown as ConfigService;
+    const worker = new EvaluationWorker(
+      prismaMock as never,
+      new ObjectiveGrader(),
+      new CodingEvaluationService(config),
+      new AiAnswerEvaluator(config),
+      new ScoreAggregator(),
+    );
+
+    await worker.processEvaluation('eval-1', 'job-1');
+
+    // Only initial PROCESSING update occurred; catch block did not clobber recovered worker state
     expect(evalUpdateMock).toHaveBeenCalledTimes(1);
     expect(evalUpdateMock).toHaveBeenCalledWith(
       expect.objectContaining({

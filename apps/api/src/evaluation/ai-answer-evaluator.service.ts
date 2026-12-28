@@ -38,7 +38,8 @@ export class AiAnswerEvaluator {
 
     const rawScore = Number((ratio * maxMarks).toFixed(2));
     const confidence = trimmedCandidate.length === 0 ? 1 : Number((0.4 + ratio * 0.4).toFixed(2));
-    const needsHumanReview = ratio < 0.9 || confidence < 0.75;
+    // Non-empty short answers scored by the rubric-overlap assistant ALWAYS require human review.
+    const needsHumanReview = trimmedCandidate.length > 0;
 
     const validated = aiEvaluationOutputSchema.parse({
       score: Math.min(maxMarks, Math.max(0, rawScore)),
@@ -46,7 +47,7 @@ export class AiAnswerEvaluator {
       rationale:
         trimmedCandidate.length === 0
           ? 'No response submitted for rubric evaluation.'
-          : `[AI-${provider}] Rubric overlap matched ${matchedTerms.length}/${expectedTerms.length} reference concept(s) for prompt "${questionPrompt.slice(0, 60)}".`,
+          : `[AI-RUBRIC-ASSIST/${provider}] Keyword overlap matched ${matchedTerms.length}/${expectedTerms.length} reference concept(s) for prompt "${questionPrompt.slice(0, 60)}". Requires human review before final hiring decision.`,
       evidence: matchedTerms.length > 0 ? matchedTerms.slice(0, 5) : [],
       needsHumanReview,
     });
